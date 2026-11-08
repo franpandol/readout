@@ -1,0 +1,191 @@
+import Foundation
+
+public struct UsageValue: Sendable, Equatable {
+    public let source: String   // http, workers, r2
+    public let metric: String   // requests, errors, bytes, cpu_ms, ops_class_a, ops_class_b
+    public let window: String   // 24h, 7d, mtd
+    public let value: Double
+}
+
+public struct DailyPoint: Sendable, Equatable {
+    public let date: String
+    public let source: String
+    public let metric: String
+    public let value: Double
+}
+
+public enum R2ActionClass: Sendable {
+    case a, b, free
+
+    private static let classBActions: Set<String> = [
+        "HeadBucket", "HeadObject", "GetObject", "UsageSummary", "GetBucketEncryption", "GetBucketLocation",
+        "GetBucketCors", "GetBucketLifecycleConfiguration",
+    ]
+    private static let freeActions: Set<String> = ["DeleteObject", "DeleteBucket", "DeleteObjects", "AbortMultipartUpload"]
+
+    /// Unknown actions are priced as Class A, the more expensive tier.
+    public static func classify(_ action: String) -> R2ActionClass {
+        if freeActions.contains(action) { return .free }
+        if classBActions.contains(action) { return .b }
+        return .a
+    }
+}
+
+public enum UsageAggregator {
+    private static var utc: Calendar {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c
+    }
+
+    public static func windows(
+        now: Date, dailyTraffic: [TrafficPoint], hourlyTraffic: [TrafficPoint],
+        workersDaily: [WorkerUsage], workers24h: [WorkerUsage], r2Ops: [R2OperationUsage]
+    ) -> [UsageValue] {
+        let today = GQLDate.day(now)
+        let sevenDays = GQLDate.day(utc.date(byAdding: .day, value: -6, to: now)!)
+        let monthStart = String(today.prefix(7)) + "-01"
+        var out: [UsageValue] = []
+
+        func add(_ source: String, _ metric: String, _ window: String, _ value: Double) {
+            out.append(UsageValue(source: source, metric: metric, window: window, value: value))
+        }
+        func inRange(_ date: String, from: String) -> Bool { date >= from && date <= today }
+
+        for (window, start) in [("7d", sevenDays), ("mtd", monthStart)] {
+            let pts = dailyTraffic.filter { inRange($0.bucket, from: start) }
+            add("http", "requests", window, Double(pts.reduce(0) { $0 + $1.requests }))
+            add("http", "errors", window, Double(pts.reduce(0) { $0 + $1.errors }))
+            add("http", "bytes", window, Double(pts.reduce(0) { $0 + $1.bytes }))
+            let w = workersDaily.filter { inRange($0.date ?? "", from: start) }
+            add("workers", "requests", window, Double(w.reduce(0) { $0 + $1.requests }))
+            add("workers", "errors", window, Double(w.reduce(0) { $0 + $1.errors }))
+            add("workers", "cpu_ms", window, Double(w.reduce(0) { $0 + $1.cpuTimeUs }) / 1000)
+        }
+        add("http", "requests", "24h", Double(hourlyTraffic.reduce(0) { $0 + $1.requests }))
+        add("http", "errors", "24h", Double(hourlyTraffic.reduce(0) { $0 + $1.errors }))
+        add("http", "bytes", "24h", Double(hourlyTraffic.reduce(0) { $0 + $1.bytes }))
+        add("workers", "requests", "24h", Double(workers24h.reduce(0) { $0 + $1.requests }))
+        add("workers", "errors", "24h", Double(workers24h.reduce(0) { $0 + $1.errors }))
+        add("workers", "cpu_ms", "24h", Double(workers24h.reduce(0) { $0 + $1.cpuTimeUs }) / 1000)
+
+        var a: Int64 = 0, b: Int64 = 0
+        for op in r2Ops {
+            switch R2ActionClass.classify(op.action) { case .a: a += op.requests; case .b: b += op.requests; case .free: break }
+        }
+        add("r2", "ops_class_a", "mtd", Double(a))
+        add("r2", "ops_class_b", "mtd", Double(b))
+        return out
+    }
+
+    /// Per-day totals across zones for sparklines (last `days` days).
+    public static func dailySeries(now: Date, dailyTraffic: [TrafficPoint], days: Int = 14) -> [DailyPoint] {
+        let start = GQLDate.day(utc.date(byAdding: .day, value: -(days - 1), to: now)!)
+        let today = GQLDate.day(now)
+        var byDate: [String: (r: Int64, e: Int64, b: Int64)] = [:]
+        for p in dailyTraffic where p.bucket >= start && p.bucket <= today {
+            let cur = byDate[p.bucket] ?? (0, 0, 0)
+            byDate[p.bucket] = (cur.r + p.requests, cur.e + p.errors, cur.b + p.bytes)
+        }
+        return byDate.keys.sorted().flatMap { d -> [DailyPoint] in
+            let v = byDate[d]!
+            return [DailyPoint(date: d, source: "http", metric: "requests", value: Double(v.r)),
+                    DailyPoint(date: d, source: "http", metric: "errors", value: Double(v.e)),
+                    DailyPoint(date: d, source: "http", metric: "bytes", value: Double(v.b))]
+        }
+    }
+}
+
+/// Editable list prices used for the *estimate* (Cloudflare does not expose month-to-date cost for every account).
+public struct PriceTable: Sendable, Equatable {
+    public var r2FreeStorageGB = 10.0
+    public var r2PerGBMonth = 0.015
+    public var r2ClassAFreeMillions = 1.0
+    public var r2ClassAPerMillion = 4.5
+    public var r2ClassBFreeMillions = 10.0
+    public var r2ClassBPerMillion = 0.36
+    public static let `default` = PriceTable()
+    public init() {}
+}
+
+public struct CostEstimate: Sendable, Equatable {
+    public let subscriptions: Double
+    public let r2: Double
+    public let currency: String
+    public var total: Double { subscriptions + r2 }
+}
+
+public struct NextInvoice: Sendable, Equatable {
+    public let date: Date
+    public let amount: Double
+}
+
+public enum CostEstimator {
+    public static func estimate(
+        subscriptions: [Snapshot.SubscriptionRow], r2StorageBytes: Int64, r2ClassAOps: Int64, r2ClassBOps: Int64,
+        prices: PriceTable = .default
+    ) -> CostEstimate {
+        let subs = subscriptions.filter { $0.state.lowercased() == "paid" }.reduce(0.0) { sum, s in
+            let months: Double
+            switch s.frequency.lowercased() {
+            case "yearly", "annually", "annual": months = 12
+            case "quarterly": months = 3
+            default: months = 1
+            }
+            return sum + s.price / months
+        }
+        let storage = max(0, Double(r2StorageBytes) / 1e9 - prices.r2FreeStorageGB) * prices.r2PerGBMonth
+        let classA = max(0, Double(r2ClassAOps) / 1e6 - prices.r2ClassAFreeMillions) * prices.r2ClassAPerMillion
+        let classB = max(0, Double(r2ClassBOps) / 1e6 - prices.r2ClassBFreeMillions) * prices.r2ClassBPerMillion
+        return CostEstimate(subscriptions: subs, r2: storage + classA + classB,
+                            currency: subscriptions.first?.currency.uppercased() ?? "USD")
+    }
+
+    /// Projects the next invoice only when the last two non-zero invoices form a regular monthly pattern.
+    public static func nextInvoice(invoices: [Snapshot.InvoiceRow]) -> NextInvoice? {
+        let parser = ISO8601DateFormatter()
+        let dated = invoices.filter { $0.amount > 0 }.compactMap { inv in parser.date(from: inv.occurredAt).map { ($0, inv.amount) } }
+            .sorted { $0.0 > $1.0 }
+        guard dated.count >= 2 else { return nil }
+        let (lastDate, lastAmount) = dated[0], (prevDate, prevAmount) = dated[1]
+        let gapDays = lastDate.timeIntervalSince(prevDate) / 86_400
+        guard (25...35).contains(gapDays), abs(lastAmount - prevAmount) / max(lastAmount, prevAmount) <= 0.25 else { return nil }
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        return cal.date(byAdding: .month, value: 1, to: lastDate).map { NextInvoice(date: $0, amount: lastAmount) }
+    }
+}
+
+public enum Format {
+    private static let en = Locale(identifier: "en_US")
+
+    public static func compact(_ value: Double) -> String {
+        let v = abs(value)
+        switch v {
+        case ..<1_000: return String(Int(value.rounded()))
+        case ..<1_000_000: return String(format: "%.1fK", value / 1_000)
+        case ..<1_000_000_000: return String(format: "%.1fM", value / 1_000_000)
+        default: return String(format: "%.1fB", value / 1_000_000_000)
+        }
+    }
+
+    public static func bytes(_ value: Int64) -> String {
+        let f = ByteCountFormatter()
+        f.countStyle = .decimal
+        f.allowsNonnumericFormatting = false
+        return f.string(fromByteCount: value)
+    }
+
+    /// "Nov 26" from an ISO-8601 timestamp (UTC), or nil if it cannot be parsed.
+    public static func shortDate(_ iso: String?) -> String? {
+        guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return nil }
+        let f = DateFormatter()
+        f.locale = en; f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "MMM d"
+        return f.string(from: date)
+    }
+
+    public static func money(_ value: Double, currency: String) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.locale = en
+        f.currencyCode = currency.uppercased()
+        return f.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+    }
+}

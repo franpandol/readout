@@ -5,7 +5,7 @@ import Foundation
 @Suite struct SyncServiceTests {
     /// All sections: resource paths first, then account/zones/workers.
     static func route(_ req: URLRequest, workers: StubResponse? = nil) -> StubResponse {
-        Phase2SyncTests.resourceRoute(req) ?? baseRoute(req, workers: workers)
+        Phase3SyncTests.extraRoute(req) ?? Phase2SyncTests.resourceRoute(req) ?? baseRoute(req, workers: workers)
     }
 
     static func baseRoute(_ req: URLRequest, workers: StubResponse? = nil) -> StubResponse {

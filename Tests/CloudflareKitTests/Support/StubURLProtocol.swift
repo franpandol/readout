@@ -26,8 +26,15 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         guard let host = request.url?.host, let handler = StubRegistry.shared.handler(host: host) else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost)); return
         }
+        var req = request
+        if let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var data = Data(); var buf = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; data.append(buf, count: n) }
+            req.httpBody = data
+        }
         do {
-            let r = try handler(request)
+            let r = try handler(req)
             let http = HTTPURLResponse(url: request.url!, statusCode: r.status, httpVersion: "HTTP/1.1", headerFields: r.headers)!
             client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: r.body)

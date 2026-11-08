@@ -15,20 +15,49 @@ public enum AccountResolver {
 }
 
 /// Fetches every section concurrently, then writes results in one transaction.
-/// A failing section keeps its previous rows and records the error; other sections still update.
+/// - A failing section keeps its previous rows and records the error; other sections still update.
+/// - Heavier sections (GraphQL usage, billing) are throttled: skipped while their last success is
+///   fresh. A failed section is never throttled, so it retries on the next run.
 public struct SyncService: Sendable {
+    public static let defaultThrottle: [String: TimeInterval] = [
+        "traffic": 15 * 60, "workers_usage": 15 * 60, "r2_usage": 15 * 60, "billing": 6 * 3600,
+    ]
+
     let client: CloudflareClient
     let db: SQLiteDatabase
     let now: @Sendable () -> Date
+    let throttle: [String: TimeInterval]
 
-    public init(client: CloudflareClient, db: SQLiteDatabase, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        client: CloudflareClient, db: SQLiteDatabase,
+        now: @escaping @Sendable () -> Date = { Date() },
+        throttle: [String: TimeInterval] = SyncService.defaultThrottle
+    ) {
         self.client = client
         self.db = db
         self.now = now
+        self.throttle = throttle
     }
 
-    public func run(accountID: String) async -> SyncSummary {
+    /// `nil` inside a successful result means "skipped (still fresh)".
+    private typealias Outcome<T> = Result<T?, Error>
+
+    private struct Billing: Sendable { let subscriptions: [Subscription]; let invoices: [Invoice] }
+    private struct R2Usage: Sendable { let storage: [R2StorageUsage]; let ops: [R2OperationUsage] }
+    private struct WorkersUsage: Sendable { let daily: [WorkerUsage]; let last24h: [WorkerUsage] }
+    private struct Traffic: Sendable { let daily: [TrafficPoint]; let hourly: [TrafficPoint] }
+
+    public func run(accountID: String, force: Bool = false) async -> SyncSummary {
         let started = now()
+        let dueBilling = force || !isFresh("billing", at: started)
+        let dueWorkers = force || !isFresh("workers_usage", at: started)
+        let dueR2 = force || !isFresh("r2_usage", at: started)
+        let dueTraffic = force || !isFresh("traffic", at: started)
+        let monthStart = Self.utc.date(from: Self.utc.dateComponents([.year, .month], from: started))!
+        let weekAgo = Self.utc.date(byAdding: .day, value: -13, to: started)!
+        let dayAgo = started.addingTimeInterval(-86_400)
+        let since = min(monthStart, weekAgo)
+
         async let account = capture { try await client.account(id: accountID) }
         async let zones = capture { try await client.zones(accountID: accountID) }
         async let workers = capture { try await client.workers(accountID: accountID) }
@@ -37,7 +66,28 @@ public struct SyncService: Sendable {
         async let r2 = capture { try await client.r2Buckets(accountID: accountID) }
         async let d1 = capture { try await client.d1Databases(accountID: accountID) }
         async let kv = capture { try await client.kvNamespaces(accountID: accountID) }
+        async let billing: Outcome<Billing> = capture(if: dueBilling) {
+            Billing(subscriptions: try await client.subscriptions(accountID: accountID),
+                    invoices: try await client.invoices(accountID: accountID))
+        }
+        async let workersUsage: Outcome<WorkersUsage> = capture(if: dueWorkers) {
+            WorkersUsage(daily: try await client.workersDaily(accountID: accountID, since: since, until: started),
+                         last24h: try await client.workersTotals(accountID: accountID, from: dayAgo, to: started))
+        }
+        async let r2Usage: Outcome<R2Usage> = capture(if: dueR2) {
+            R2Usage(storage: try await client.r2Storage(accountID: accountID, from: started.addingTimeInterval(-172_800), to: started),
+                    ops: try await client.r2Operations(accountID: accountID, from: monthStart, to: started))
+        }
         let (a, z, w, p, t, r, d, k) = await (account, zones, workers, pages, tunnels, r2, d1, kv)
+        let (b, wu, ru) = await (billing, workersUsage, r2Usage)
+
+        // Traffic needs the zone list: take it from this run, or from the previous run if zones failed.
+        let zoneIDs: [String]
+        if case .success(let list?) = z { zoneIDs = list.map(\.id) } else { zoneIDs = storedZoneIDs() }
+        let traffic: Outcome<Traffic> = await capture(if: dueTraffic) {
+            Traffic(daily: try await client.zoneTrafficDaily(zoneIDs: zoneIDs, since: since),
+                    hourly: try await client.zoneTrafficHourly(zoneIDs: zoneIDs, from: dayAgo, to: started))
+        }
 
         var failures: [String: String] = [:]
         let ts = started.timeIntervalSince1970
@@ -94,6 +144,44 @@ public struct SyncService: Sendable {
                          [.text(x.id), .text(x.title), .real(ts)])
                     }
                 }
+                try write("billing", b, &failures, ts) { x in
+                    try replace("subscriptions", x.subscriptions) { s in
+                        ("INSERT INTO subscriptions (id,name,price,currency,frequency,state,period_end,updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                         [.text(s.id), .text(s.ratePlan?.publicName ?? "Subscription"), .real(s.price ?? 0),
+                          .text(s.currency ?? "USD"), .text(s.frequency ?? "monthly"), .text(s.state ?? ""),
+                          opt(s.currentPeriodEnd), .real(ts)])
+                    }
+                    try replace("invoices", x.invoices) { i in
+                        ("INSERT INTO invoices (id,occurred_at,amount,currency,status,updated_at) VALUES (?,?,?,?,?,?)",
+                         [.text(i.id), .text(i.occurredAt), .real(i.amountToPay), .text(i.currency ?? "usd"),
+                          .text(i.status ?? ""), .real(ts)])
+                    }
+                }
+                try write("traffic", traffic, &failures, ts) { x in
+                    let v = UsageAggregator.windows(now: started, dailyTraffic: x.daily, hourlyTraffic: x.hourly,
+                                                    workersDaily: [], workers24h: [], r2Ops: [])
+                    try storeWindows(v, source: "http", ts)
+                    let series = UsageAggregator.dailySeries(now: started, dailyTraffic: x.daily)
+                    try db.execute("DELETE FROM usage_daily WHERE source = 'http'")
+                    for point in series {
+                        try db.execute("INSERT INTO usage_daily (date,source,metric,value) VALUES (?,?,?,?)",
+                                       [.text(point.date), .text(point.source), .text(point.metric), .real(point.value)])
+                    }
+                }
+                try write("workers_usage", wu, &failures, ts) { x in
+                    let v = UsageAggregator.windows(now: started, dailyTraffic: [], hourlyTraffic: [],
+                                                    workersDaily: x.daily, workers24h: x.last24h, r2Ops: [])
+                    try storeWindows(v, source: "workers", ts)
+                }
+                try write("r2_usage", ru, &failures, ts) { x in
+                    let v = UsageAggregator.windows(now: started, dailyTraffic: [], hourlyTraffic: [],
+                                                    workersDaily: [], workers24h: [], r2Ops: x.ops)
+                    try storeWindows(v, source: "r2", ts)
+                    try replace("r2_storage", x.storage) { s in
+                        ("INSERT INTO r2_storage (bucket,payload_bytes,metadata_bytes,objects,updated_at) VALUES (?,?,?,?,?)",
+                         [.text(s.bucket), .int(s.payloadBytes), .int(s.metadataBytes), .int(s.objectCount), .real(ts)])
+                    }
+                }
             }
         } catch {
             failures["database"] = String(describing: error)
@@ -105,8 +193,39 @@ public struct SyncService: Sendable {
         return SyncSummary(failures: failures)
     }
 
-    private func capture<T: Sendable>(_ body: @Sendable () async throws -> T) async -> Result<T, Error> {
+    // MARK: helpers
+
+    private static var utc: Calendar {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c
+    }
+
+    private func capture<T: Sendable>(_ body: @Sendable () async throws -> T) async -> Outcome<T> {
         do { return .success(try await body()) } catch { return .failure(error) }
+    }
+
+    private func capture<T: Sendable>(if due: Bool, _ body: @Sendable () async throws -> T) async -> Outcome<T> {
+        guard due else { return .success(nil) }
+        return await capture(body)
+    }
+
+    /// True when the section last succeeded within its throttle interval.
+    private func isFresh(_ section: String, at time: Date) -> Bool {
+        guard let interval = throttle[section],
+              let row = try? db.query("SELECT ok, updated_at FROM section_status WHERE section = ?", [.text(section)]).first,
+              row.int("ok") == 1, let updated = row.real("updated_at") else { return false }
+        return time.timeIntervalSince1970 - updated < interval
+    }
+
+    private func storedZoneIDs() -> [String] {
+        ((try? db.query("SELECT id FROM zones")) ?? []).compactMap { $0.text("id") }
+    }
+
+    private func storeWindows(_ values: [UsageValue], source: String, _ ts: Double) throws {
+        try db.execute("DELETE FROM usage_windows WHERE source = ?", [.text(source)])
+        for v in values where v.source == source {
+            try db.execute("INSERT INTO usage_windows (source,metric,span,value,updated_at) VALUES (?,?,?,?,?)",
+                           [.text(v.source), .text(v.metric), .text(v.window), .real(v.value), .real(ts)])
+        }
     }
 
     private func opt(_ value: String?) -> SQLiteValue { value.map { .text($0) } ?? .null }
@@ -121,13 +240,15 @@ public struct SyncService: Sendable {
     }
 
     private func write<T>(
-        _ section: String, _ result: Result<T, Error>, _ failures: inout [String: String], _ ts: Double,
+        _ section: String, _ result: Outcome<T>, _ failures: inout [String: String], _ ts: Double,
         _ apply: (T) throws -> Void
     ) throws {
         switch result {
-        case .success(let value):
+        case .success(let value?):
             try apply(value)
             try setStatus(section, ok: true, error: nil, ts)
+        case .success(nil):
+            break   // throttled: keep previous rows and status
         case .failure(let error):
             failures[section] = String(describing: error)
             try setStatus(section, ok: false, error: String(describing: error), ts)

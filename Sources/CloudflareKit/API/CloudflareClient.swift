@@ -1,6 +1,7 @@
 import Foundation
 
-/// Read-only Cloudflare REST client. Only issues GET requests, so it cannot modify the account.
+/// Read-only Cloudflare client. REST calls are GET only; the single non-GET request is a POST of a
+/// GraphQL *query* to /graphql (mutations are refused before anything is sent).
 public actor CloudflareClient {
     private let token: String
     private let baseURL: URL
@@ -22,7 +23,7 @@ public actor CloudflareClient {
         self.sleep = sleep
     }
 
-    // MARK: Endpoints
+    // MARK: REST endpoints
 
     public func verifyToken(accountID: String) async throws -> TokenStatus {
         try await single("/accounts/\(try check(accountID))/tokens/verify")
@@ -67,6 +68,52 @@ public actor CloudflareClient {
         try await paginated("/accounts/\(try check(accountID))/storage/kv/namespaces", query: [])
     }
 
+    public func subscriptions(accountID: String) async throws -> [Subscription] {
+        try await single("/accounts/\(try check(accountID))/subscriptions")
+    }
+
+    /// Most recent invoices first (at most 12).
+    public func invoices(accountID: String) async throws -> [Invoice] {
+        let all: [Invoice] = try await single("/accounts/\(try check(accountID))/billing/history")
+        return Array(all.sorted { $0.occurredAt > $1.occurredAt }.prefix(12))
+    }
+
+    // MARK: GraphQL
+
+    /// Sends a GraphQL query and decodes `data`. Mutations are rejected before any network I/O.
+    func graphql<T: Decodable & Sendable>(_ query: String, variables: [String: GraphQLVariable], as: T.Type = T.self) async throws -> T {
+        let data = try await rawGraphQL(query: query, variables: variables)
+        let response: GraphQLResponse<T>
+        do {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .useDefaultKeys
+            response = try decoder.decode(GraphQLResponse<T>.self, from: data)
+        } catch {
+            throw APIError.decoding(path: "/graphql")
+        }
+        if let errors = response.errors, !errors.isEmpty {
+            let messages = errors.map(\.message)
+            let denied = messages.contains { $0.localizedCaseInsensitiveContains("does not have access") || $0.localizedCaseInsensitiveContains("not authorized") }
+            throw denied ? APIError.forbidden(path: "/graphql", messages: messages) : APIError.api(path: "/graphql", messages: messages)
+        }
+        guard let payload = response.data else { throw APIError.decoding(path: "/graphql") }
+        return payload
+    }
+
+    func rawGraphQL(query: String, variables: [String: GraphQLVariable]) async throws -> Data {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("query") || trimmed.hasPrefix("{"),
+              trimmed.range(of: #"\bmutation\b"#, options: [.regularExpression, .caseInsensitive]) == nil else {
+            throw APIError.invalidArgument("only GraphQL queries are allowed (read-only client)")
+        }
+        var request = URLRequest(url: baseURL.appendingPathComponent("graphql"))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(GraphQLRequest(query: query, variables: variables))
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        decorate(&request)
+        return try await execute(request, shown: "/graphql")
+    }
+
     // MARK: Plumbing
 
     private func check(_ id: String) throws -> String {
@@ -76,13 +123,13 @@ public actor CloudflareClient {
         return id
     }
 
-    private func single<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+    func single<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let env: Envelope<T> = try await get(path, query: query)
         guard let result = env.result else { throw APIError.decoding(path: Self.redact(path)) }
         return result
     }
 
-    private func paginated<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem], perPage: Int = 50) async throws -> [T] {
+    func paginated<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem], perPage: Int = 50) async throws -> [T] {
         var all: [T] = []
         for page in 1...50 {
             let items = query + [URLQueryItem(name: "page", value: String(page)),
@@ -96,18 +143,37 @@ public actor CloudflareClient {
         return all
     }
 
+    private func decorate(_ request: inout URLRequest) {
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("cfsync", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 30
+    }
+
     private func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem]) async throws -> Envelope<T> {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         components.path += path
         components.queryItems = query.isEmpty ? nil : query
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("cfsync", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30
+        decorate(&request)
         let shown = Self.redact(path)
+        let data = try await execute(request, shown: shown)
+        do {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            let env = try decoder.decode(Envelope<T>.self, from: data)
+            guard env.success else { throw APIError.api(path: shown, messages: env.errors?.map(\.message) ?? []) }
+            return env
+        } catch let error as APIError {
+            throw error
+        } catch {
+            throw APIError.decoding(path: shown)
+        }
+    }
 
+    /// Sends the request with retry on 429/5xx; returns the body of a 2xx response.
+    private func execute(_ request: URLRequest, shown: String) async throws -> Data {
         var attempt = 0
         while true {
             let data: Data
@@ -124,19 +190,7 @@ public actor CloudflareClient {
 
             switch http.statusCode {
             case 200..<300:
-                do {
-                    let decoder = JSONDecoder()
-                    decoder.keyDecodingStrategy = .convertFromSnakeCase
-                    let env = try decoder.decode(Envelope<T>.self, from: data)
-                    guard env.success else {
-                        throw APIError.api(path: shown, messages: env.errors?.map(\.message) ?? [])
-                    }
-                    return env
-                } catch let error as APIError {
-                    throw error
-                } catch {
-                    throw APIError.decoding(path: shown)
-                }
+                return data
             case 429:
                 let wait = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? Double(1 << attempt)
                 guard attempt < maxRetries else { throw APIError.rateLimited(retryAfter: wait) }

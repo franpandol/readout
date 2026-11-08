@@ -7,7 +7,7 @@ import Foundation
     static func list(_ items: String) -> StubResponse { .json(#"{"success":true,"errors":[],"result":[\#(items)]\#(info)}"#) }
 
     static func route(_ req: URLRequest, tunnels: StubResponse? = nil) -> StubResponse {
-        resourceRoute(req, tunnels: tunnels) ?? SyncServiceTests.baseRoute(req)
+        Phase3SyncTests.extraRoute(req) ?? resourceRoute(req, tunnels: tunnels) ?? SyncServiceTests.baseRoute(req)
     }
 
     static func resourceRoute(_ req: URLRequest, tunnels: StubResponse? = nil) -> StubResponse? {
@@ -44,7 +44,7 @@ import Foundation
         #expect(snap.r2Buckets.map(\.name) == ["media"])
         #expect(snap.d1Databases.first?.fileSize == 2048)
         #expect(snap.kvNamespaces.map(\.title) == ["CACHE"])
-        #expect(snap.sections.keys.sorted() == ["account", "d1", "kv", "pages", "r2", "tunnels", "workers", "zones"])
+        #expect(snap.sections.keys.sorted() == ["account", "billing", "d1", "kv", "pages", "r2", "r2_usage", "traffic", "tunnels", "workers", "workers_usage", "zones"])
     }
 
     @Test func tunnelPermissionFailureIsIsolated() async throws {

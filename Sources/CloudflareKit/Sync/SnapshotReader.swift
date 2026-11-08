@@ -12,6 +12,13 @@ public struct Snapshot: Sendable {
     public struct R2Row: Sendable, Equatable { public let name: String, createdAt: String? }
     public struct D1Row: Sendable, Equatable { public let id: String, name: String, fileSize: Int64?, numTables: Int? }
     public struct KVRow: Sendable, Equatable { public let id: String, title: String }
+    public struct R2StorageRow: Sendable, Equatable { public let bucket: String, payloadBytes: Int64, metadataBytes: Int64, objectCount: Int64 }
+    public struct SubscriptionRow: Sendable, Equatable {
+        public let id: String, name: String, price: Double, currency: String, frequency: String, state: String, periodEnd: String?
+    }
+    public struct InvoiceRow: Sendable, Equatable {
+        public let id: String, occurredAt: String, amount: Double, currency: String, status: String
+    }
     public struct Section: Sendable, Equatable { public let ok: Bool, error: String?, updatedAt: Date }
 
     public let account: Account?
@@ -25,17 +32,45 @@ public struct Snapshot: Sendable {
     public let r2Buckets: [R2Row]
     public let d1Databases: [D1Row]
     public let kvNamespaces: [KVRow]
+    public let usage: [UsageValue]
+    public let dailySeries: [DailyPoint]
+    public let r2Storage: [R2StorageRow]
+    public let subscriptions: [SubscriptionRow]
+    public let invoices: [InvoiceRow]
+
+    public func usage(_ source: String, _ metric: String, _ window: String) -> Double? {
+        usage.first { $0.source == source && $0.metric == metric && $0.window == window }?.value
+    }
+
+    /// Estimate only: list-price model, not an invoice.
+    public func costEstimate(prices: PriceTable = .default) -> CostEstimate {
+        CostEstimator.estimate(
+            subscriptions: subscriptions,
+            r2StorageBytes: r2Storage.reduce(0) { $0 + $1.payloadBytes + $1.metadataBytes },
+            r2ClassAOps: Int64(usage("r2", "ops_class_a", "mtd") ?? 0),
+            r2ClassBOps: Int64(usage("r2", "ops_class_b", "mtd") ?? 0),
+            prices: prices)
+    }
+
+    public func nextInvoice() -> NextInvoice? { CostEstimator.nextInvoice(invoices: invoices) }
+
+    /// The bucket list API omits non-default jurisdictions; storage analytics includes them.
+    public var r2BucketCount: Int { Set(r2Buckets.map(\.name)).union(r2Storage.map(\.bucket)).count }
 
     public init(
         account: Account?, zones: [ZoneRow], workers: [WorkerRow], sections: [String: Section],
         lastRun: SyncRun?, lastSuccess: SyncRun?,
         pages: [PageRow] = [], tunnels: [TunnelRow] = [], r2Buckets: [R2Row] = [],
-        d1Databases: [D1Row] = [], kvNamespaces: [KVRow] = []
+        d1Databases: [D1Row] = [], kvNamespaces: [KVRow] = [],
+        usage: [UsageValue] = [], dailySeries: [DailyPoint] = [], r2Storage: [R2StorageRow] = [],
+        subscriptions: [SubscriptionRow] = [], invoices: [InvoiceRow] = []
     ) {
         self.account = account; self.zones = zones; self.workers = workers; self.sections = sections
         self.lastRun = lastRun; self.lastSuccess = lastSuccess
         self.pages = pages; self.tunnels = tunnels; self.r2Buckets = r2Buckets
         self.d1Databases = d1Databases; self.kvNamespaces = kvNamespaces
+        self.usage = usage; self.dailySeries = dailySeries; self.r2Storage = r2Storage
+        self.subscriptions = subscriptions; self.invoices = invoices
     }
 }
 
@@ -77,6 +112,27 @@ public struct SnapshotReader: Sendable {
             guard let id = r.text("id"), let t = r.text("title") else { return nil }
             return .init(id: id, title: t)
         }
+        let usage = try db.query("SELECT source,metric,span,value FROM usage_windows").compactMap { r -> UsageValue? in
+            guard let s = r.text("source"), let m = r.text("metric"), let w = r.text("span"), let v = r.real("value") else { return nil }
+            return UsageValue(source: s, metric: m, window: w, value: v)
+        }
+        let daily = try db.query("SELECT date,source,metric,value FROM usage_daily ORDER BY date").compactMap { r -> DailyPoint? in
+            guard let d = r.text("date"), let s = r.text("source"), let m = r.text("metric"), let v = r.real("value") else { return nil }
+            return DailyPoint(date: d, source: s, metric: m, value: v)
+        }
+        let r2s = try db.query("SELECT bucket,payload_bytes,metadata_bytes,objects FROM r2_storage ORDER BY bucket").compactMap { r -> Snapshot.R2StorageRow? in
+            guard let b = r.text("bucket") else { return nil }
+            return .init(bucket: b, payloadBytes: r.int("payload_bytes") ?? 0, metadataBytes: r.int("metadata_bytes") ?? 0, objectCount: r.int("objects") ?? 0)
+        }
+        let subs = try db.query("SELECT id,name,price,currency,frequency,state,period_end FROM subscriptions ORDER BY name").compactMap { r -> Snapshot.SubscriptionRow? in
+            guard let id = r.text("id"), let n = r.text("name") else { return nil }
+            return .init(id: id, name: n, price: r.real("price") ?? 0, currency: r.text("currency") ?? "USD",
+                         frequency: r.text("frequency") ?? "monthly", state: r.text("state") ?? "", periodEnd: r.text("period_end"))
+        }
+        let invs = try db.query("SELECT id,occurred_at,amount,currency,status FROM invoices ORDER BY occurred_at DESC").compactMap { r -> Snapshot.InvoiceRow? in
+            guard let id = r.text("id"), let t = r.text("occurred_at") else { return nil }
+            return .init(id: id, occurredAt: t, amount: r.real("amount") ?? 0, currency: r.text("currency") ?? "USD", status: r.text("status") ?? "")
+        }
         var sections: [String: Snapshot.Section] = [:]
         for r in try db.query("SELECT section,ok,error,updated_at FROM section_status") {
             if let s = r.text("section"), let ok = r.int("ok"), let t = r.real("updated_at") {
@@ -86,6 +142,7 @@ public struct SnapshotReader: Sendable {
         let store = SyncRunStore(db: db)
         return Snapshot(account: account, zones: zones, workers: workers, sections: sections,
                         lastRun: try store.latest(), lastSuccess: try store.lastSuccess(),
-                        pages: pages, tunnels: tunnels, r2Buckets: r2, d1Databases: d1, kvNamespaces: kv)
+                        pages: pages, tunnels: tunnels, r2Buckets: r2, d1Databases: d1, kvNamespaces: kv,
+                        usage: usage, dailySeries: daily, r2Storage: r2s, subscriptions: subs, invoices: invs)
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import CloudflareKit
 
 struct PopoverView: View {
@@ -73,11 +74,99 @@ struct SnapshotContent: View {
                 if snapshot.tunnels.isEmpty { empty("No tunnels") }
                 ForEach(snapshot.tunnels, id: \.id) { row(dot: tunnelColor($0.status), $0.name, $0.status) }
             }
+            trafficSection
             section("Storage", count: nil, key: "r2") {
-                row(dot: nil, "R2 buckets", "\(snapshot.r2Buckets.count)")
+                row(dot: nil, "R2 buckets", "\(snapshot.r2BucketCount)")
+                ForEach(snapshot.r2Storage, id: \.bucket) { b in
+                    row(dot: nil, "  " + b.bucket, "\(Format.bytes(b.payloadBytes + b.metadataBytes)) · \(Format.compact(Double(b.objectCount))) obj")
+                        .font(.callout)
+                }
                 row(dot: nil, "D1 databases", "\(snapshot.d1Databases.count)")
+                ForEach(snapshot.d1Databases, id: \.id) { db in
+                    row(dot: nil, "  " + db.name, db.fileSize.map { Format.bytes($0) })
+                        .font(.callout)
+                }
                 row(dot: nil, "KV namespaces", "\(snapshot.kvNamespaces.count)")
             }
+            billingSection
+        }
+    }
+
+    // MARK: Traffic
+
+    private var trafficSection: some View {
+        let failed = [snapshot.sections["traffic"], snapshot.sections["workers_usage"]].contains { $0?.ok == false }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Traffic").font(.subheadline.weight(.semibold))
+                if failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            }
+            Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 2) {
+                GridRow {
+                    Text("").gridColumnAlignment(.leading)
+                    ForEach(["24h", "7d", "Month"], id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                }
+                usageRow("Requests") { Format.compact(snapshot.usage("http", "requests", $0) ?? 0) }
+                usageRow("Errors (5xx)") { Format.compact(snapshot.usage("http", "errors", $0) ?? 0) }
+                usageRow("Bandwidth") { Format.bytes(Int64(snapshot.usage("http", "bytes", $0) ?? 0)) }
+                if (snapshot.usage("workers", "requests", "mtd") ?? 0) > 0 || (snapshot.usage("workers", "requests", "24h") ?? 0) > 0 {
+                    usageRow("Worker requests") { Format.compact(snapshot.usage("workers", "requests", $0) ?? 0) }
+                    usageRow("Worker CPU") { "\(Format.compact(snapshot.usage("workers", "cpu_ms", $0) ?? 0)) ms" }
+                }
+            }
+            .font(.callout)
+            sparkline
+        }
+    }
+
+    private func usageRow(_ title: String, _ value: @escaping (String) -> String) -> some View {
+        GridRow {
+            Text(title).gridColumnAlignment(.leading)
+            ForEach(["24h", "7d", "mtd"], id: \.self) { Text(value($0)).monospacedDigit() }
+        }
+    }
+
+    @ViewBuilder private var sparkline: some View {
+        let points = snapshot.dailySeries.filter { $0.metric == "requests" }
+        if points.count > 1 {
+            Chart(points, id: \.date) {
+                AreaMark(x: .value("Day", $0.date), y: .value("Requests", $0.value)).foregroundStyle(.blue.opacity(0.2))
+                LineMark(x: .value("Day", $0.date), y: .value("Requests", $0.value)).foregroundStyle(.blue)
+            }
+            .chartXAxis(.hidden).chartYAxis(.hidden)
+            .frame(height: 34)
+            .accessibilityLabel("Requests over the last 14 days")
+        }
+    }
+
+    // MARK: Billing
+
+    @ViewBuilder private var billingSection: some View {
+        let est = snapshot.costEstimate()
+        let failure = snapshot.sections["billing"]
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Billing").font(.subheadline.weight(.semibold))
+                if failure?.ok == false { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+            }
+            if let failure, !failure.ok, let error = failure.error {
+                Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
+            }
+            row(dot: nil, "Month to date (estimate)", Format.money(est.total, currency: est.currency))
+            ForEach(snapshot.subscriptions, id: \.id) { sub in
+                let price = Format.money(sub.price, currency: sub.currency)
+                row(dot: nil, sub.name, [price + "/" + String(sub.frequency.prefix(2)), Format.shortDate(sub.periodEnd).map { "renews \($0)" }]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.callout)
+            }
+            if let last = snapshot.invoices.first {
+                row(dot: nil, "Last invoice", "\(Format.money(last.amount, currency: last.currency)) · \(Format.shortDate(last.occurredAt) ?? "")")
+            }
+            if let next = snapshot.nextInvoice() {
+                row(dot: nil, "Next invoice (est.)", Format.money(next.amount, currency: snapshot.invoices.first?.currency ?? "USD"))
+            }
+            Text("Estimates use list prices; Cloudflare doesn't expose the next invoice amount.")
+                .font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

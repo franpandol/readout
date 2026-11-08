@@ -1,7 +1,7 @@
 import Foundation
 import CloudflareKit
 
-let version = "0.2.0"
+let version = "0.3.0"
 let args = Array(CommandLine.arguments.dropFirst())
 
 func usage() {
@@ -9,7 +9,8 @@ func usage() {
     cfsync \(version) — read-only Cloudflare collector for CloudflareStatusBar
 
     Usage: cfsync <command>
-      sync        fetch Cloudflare data into the local SQLite database (run from cron)
+      sync [--force]  fetch Cloudflare data into the local SQLite database (run from cron);
+                      usage/billing sections are throttled unless --force
       verify      check the API token and list the accounts it can access
       migrate     create/upgrade the local database
       status      show the most recent sync run and per-section results
@@ -55,7 +56,7 @@ do {
         let db = try openDatabase()
         let client = CloudflareClient(token: config.token)
         let accountID = try await AccountResolver.resolve(configured: config.accountID, client: client)
-        let summary = await SyncService(client: client, db: db).run(accountID: accountID)
+        let summary = await SyncService(client: client, db: db).run(accountID: accountID, force: args.contains("--force"))
         if summary.success {
             print("sync ok")
         } else {

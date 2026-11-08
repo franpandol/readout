@@ -26,6 +26,7 @@ public enum Migrator {
         """,
         v2,
         v3,
+        v4,
     ]
 
     public static func migrate(_ db: SQLiteDatabase) throws {
