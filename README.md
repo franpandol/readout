@@ -8,17 +8,16 @@ A macOS menu bar app that shows the state of a Cloudflare account at a glance.
 Cloudflare API ──► cfsync (cron) ──► SQLite DB ◄── menu bar app (read-only)
 ```
 
-- **`cfsync`** (Swift CLI): read-only collector. Run from cron. Holds the API token (Keychain).
+- **`cfsync`** (Swift CLI): read-only collector. Run from cron. Reads the API token from `~/.config/cfsync/.env` (chmod 600).
 - **SQLite database** (WAL): `~/Library/Application Support/CloudflareStatusBar/cloudflare.sqlite`
   (override with `CFSYNC_DB`).
-- **Menu bar app** (not yet built): reads the DB only. No token, no network.
+- **Menu bar app** : reads the DB only. No token, no network.
 - Never modifies anything in your Cloudflare account.
 
 ## Development
 
     make test            # swift test
     make install-cfsync  # build, copy to ~/.local/bin, create/upgrade DB
-    make cron-line       # print the crontab entry
 
 Requires macOS 14+, Xcode 16+ (Swift 6).
 
