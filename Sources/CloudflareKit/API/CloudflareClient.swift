@@ -44,6 +44,29 @@ public actor CloudflareClient {
         try await single("/accounts/\(try check(accountID))/workers/scripts")
     }
 
+    public func pagesProjects(accountID: String) async throws -> [PagesProject] {
+        try await paginated("/accounts/\(try check(accountID))/pages/projects", query: [], perPage: 10)  // API max is 10
+    }
+
+    public func r2Buckets(accountID: String) async throws -> [R2Bucket] {
+        let list: R2BucketList = try await single("/accounts/\(try check(accountID))/r2/buckets",
+                                                  query: [URLQueryItem(name: "per_page", value: "1000")])
+        return list.buckets
+    }
+
+    public func tunnels(accountID: String) async throws -> [Tunnel] {
+        try await paginated("/accounts/\(try check(accountID))/cfd_tunnel",
+                            query: [URLQueryItem(name: "is_deleted", value: "false")])
+    }
+
+    public func d1Databases(accountID: String) async throws -> [D1Database] {
+        try await paginated("/accounts/\(try check(accountID))/d1/database", query: [])
+    }
+
+    public func kvNamespaces(accountID: String) async throws -> [KVNamespace] {
+        try await paginated("/accounts/\(try check(accountID))/storage/kv/namespaces", query: [])
+    }
+
     // MARK: Plumbing
 
     private func check(_ id: String) throws -> String {
@@ -59,10 +82,9 @@ public actor CloudflareClient {
         return result
     }
 
-    private func paginated<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem]) async throws -> [T] {
-        let perPage = 50
+    private func paginated<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem], perPage: Int = 50) async throws -> [T] {
         var all: [T] = []
-        for page in 1...20 {
+        for page in 1...50 {
             let items = query + [URLQueryItem(name: "page", value: String(page)),
                                  URLQueryItem(name: "per_page", value: String(perPage))]
             let env: Envelope<[T]> = try await get(path, query: items)

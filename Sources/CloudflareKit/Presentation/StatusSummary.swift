@@ -17,16 +17,36 @@ public enum HealthState: String, CaseIterable, Sendable {
 public struct StatusSummary: Sendable, Equatable {
     public let state: HealthState
     public let title: String
+    /// Human-readable problems worth the user's attention (down tunnel, failed deployment).
+    public let issues: [String]
+
+    public init(state: HealthState, title: String, issues: [String] = []) {
+        self.state = state; self.title = title; self.issues = issues
+    }
 
     public static func make(snapshot: Snapshot?, now: Date, maxAge: TimeInterval) -> StatusSummary {
         guard let snapshot, snapshot.lastSuccess != nil else { return .init(state: .noData, title: "No data") }
+        let issues = attention(snapshot)
         let title = "\(plural(snapshot.zones.count, "zone")) · \(plural(snapshot.workers.count, "worker"))"
         if Staleness.isStale(lastSuccess: snapshot.lastSuccess?.startedAt, now: now, maxAge: maxAge) {
-            return .init(state: .stale, title: title)
+            return .init(state: .stale, title: title, issues: issues)
         }
         let failedSection = snapshot.sections.values.contains { !$0.ok }
-        if snapshot.lastRun?.success == false || failedSection { return .init(state: .warning, title: title) }
+        if snapshot.lastRun?.success == false || failedSection || !issues.isEmpty {
+            return .init(state: .warning, title: title, issues: issues)
+        }
         return .init(state: .ok, title: title)
+    }
+
+    static func attention(_ s: Snapshot) -> [String] {
+        var out: [String] = []
+        for t in s.tunnels where t.status == "down" || t.status == "degraded" {
+            out.append("Tunnel \"\(t.name)\" is \(t.status)")
+        }
+        for p in s.pages where p.deploymentStatus == "failure" {
+            out.append("Pages \"\(p.name)\": latest deployment failed")
+        }
+        return out
     }
 
     private static func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }

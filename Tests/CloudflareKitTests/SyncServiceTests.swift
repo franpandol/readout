@@ -3,7 +3,12 @@ import Foundation
 @testable import CloudflareKit
 
 @Suite struct SyncServiceTests {
+    /// All sections: resource paths first, then account/zones/workers.
     static func route(_ req: URLRequest, workers: StubResponse? = nil) -> StubResponse {
+        Phase2SyncTests.resourceRoute(req) ?? baseRoute(req, workers: workers)
+    }
+
+    static func baseRoute(_ req: URLRequest, workers: StubResponse? = nil) -> StubResponse {
         let path = req.url!.path
         if path.hasSuffix("/workers/scripts") {
             return workers ?? .json(#"{"success":true,"errors":[],"result":[{"id":"w1","modified_on":"2026-01-02T03:04:05Z"}]}"#)

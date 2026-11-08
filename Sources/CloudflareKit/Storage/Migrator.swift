@@ -25,6 +25,7 @@ public enum Migrator {
         CREATE INDEX idx_sync_runs_started ON sync_runs(started_at);
         """,
         v2,
+        v3,
     ]
 
     public static func migrate(_ db: SQLiteDatabase) throws {
