@@ -1,0 +1,12 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcuserstate
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+secret.env
+.env
+.swiftpm/

@@ -1,0 +1,48 @@
+import Foundation
+
+public struct APIMessage: Codable, Sendable, Equatable {
+    public let code: Int?
+    public let message: String
+}
+
+public struct ResultInfo: Codable, Sendable, Equatable {
+    public let page: Int?
+    public let perPage: Int?
+    public let totalPages: Int?
+    public let count: Int?
+    public let totalCount: Int?
+}
+
+struct Envelope<T: Decodable & Sendable>: Decodable, Sendable {
+    let success: Bool
+    let errors: [APIMessage]?
+    let result: T?
+    let resultInfo: ResultInfo?
+}
+
+public struct TokenStatus: Codable, Sendable, Equatable {
+    public let id: String
+    public let status: String
+    public var isActive: Bool { status == "active" }
+}
+
+public struct AccountInfo: Codable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let type: String?
+}
+
+public struct Zone: Codable, Sendable, Equatable {
+    public struct Plan: Codable, Sendable, Equatable { public let name: String }
+    public let id: String
+    public let name: String
+    public let status: String
+    public let paused: Bool?
+    public let plan: Plan?
+}
+
+public struct WorkerScript: Codable, Sendable, Equatable {
+    public let id: String
+    public let modifiedOn: String?
+    public let createdOn: String?
+}
