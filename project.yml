@@ -1,0 +1,40 @@
+name: CloudflareStatusBar
+options:
+  bundleIdPrefix: com.fpandol
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+packages:
+  CloudflareStatusBar:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  CloudflareStatusBar:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: CloudflareStatusBar
+        product: CloudflareKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Cloudflare Status Bar
+        LSUIElement: true
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        NSPrincipalClass: NSApplication
+    entitlements:
+      path: App/CloudflareStatusBar.entitlements
+      properties: {}   # not sandboxed (decision: reads ~/Library/Application Support DB written by cron)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.fpandol.cloudflare-status-bar
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        GENERATE_INFOPLIST_FILE: NO

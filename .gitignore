@@ -10,3 +10,7 @@ DerivedData/
 secret.env
 .env
 .swiftpm/
+
+*.xcodeproj
+App/Info.plist
+App/*.entitlements
