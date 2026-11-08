@@ -5,6 +5,7 @@ import CloudflareKit
 struct PopoverView: View {
     let state: AppState
     let onQuit: () -> Void
+    let onSettings: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -13,7 +14,7 @@ struct PopoverView: View {
             if let error = state.loadError {
                 Text(error).font(.callout).foregroundStyle(.secondary)
             } else if let snap = state.snapshot {
-                ScrollView { SnapshotContent(snapshot: snap).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView { SnapshotContent(snapshot: snap, settings: state.settings).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 420)
             }
             Divider()
@@ -21,6 +22,7 @@ struct PopoverView: View {
                 Label("Updated \(state.updatedText)", systemImage: state.summary.state.symbolName)
                     .font(.caption).foregroundStyle(state.summary.state == .ok ? Color.secondary : Color.orange)
                 Spacer()
+                Button("Settings…", action: onSettings).buttonStyle(.link).font(.caption)
                 Button("Quit", action: onQuit).buttonStyle(.link).font(.caption)
             }
         }
@@ -31,7 +33,7 @@ struct PopoverView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(state.snapshot?.account?.name ?? "Cloudflare").font(.headline).lineLimit(1)
-            Text(state.summary.title).font(.subheadline).foregroundStyle(.secondary)
+            Text(state.summary.headline).font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }
@@ -52,30 +54,31 @@ struct IssuesBanner: View {
 
 struct SnapshotContent: View {
     let snapshot: Snapshot
+    let settings: AppSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            section("Zones", count: snapshot.zones.count, key: "zones") {
+            if settings.shows(.zones) { section("Zones", count: snapshot.zones.count, key: "zones") {
                 ForEach(snapshot.zones, id: \.id) { zone in
                     row(dot: zone.status == "active" && !zone.paused ? .green : .orange, zone.name, zone.plan)
                 }
-            }
-            section("Workers", count: snapshot.workers.count, key: "workers") {
+            } }
+            if settings.shows(.workers) { section("Workers", count: snapshot.workers.count, key: "workers") {
                 if snapshot.workers.isEmpty { empty("None deployed") }
                 ForEach(snapshot.workers, id: \.name) { row(dot: .green, $0.name, nil) }
-            }
-            section("Pages", count: snapshot.pages.count, key: "pages") {
+            } }
+            if settings.shows(.pages) { section("Pages", count: snapshot.pages.count, key: "pages") {
                 if snapshot.pages.isEmpty { empty("No projects") }
                 ForEach(snapshot.pages, id: \.name) { p in
                     row(dot: deploymentColor(p.deploymentStatus), p.name, p.deploymentStatus ?? "no deployments")
                 }
-            }
-            section("Tunnels", count: snapshot.tunnels.count, key: "tunnels") {
+            } }
+            if settings.shows(.tunnels) { section("Tunnels", count: snapshot.tunnels.count, key: "tunnels") {
                 if snapshot.tunnels.isEmpty { empty("No tunnels") }
                 ForEach(snapshot.tunnels, id: \.id) { row(dot: tunnelColor($0.status), $0.name, $0.status) }
-            }
-            trafficSection
-            section("Storage", count: nil, key: "r2") {
+            } }
+            if settings.shows(.traffic) { trafficSection }
+            if settings.shows(.storage) { section("Storage", count: nil, key: "r2") {
                 row(dot: nil, "R2 buckets", "\(snapshot.r2BucketCount)")
                 ForEach(snapshot.r2Storage, id: \.bucket) { b in
                     row(dot: nil, "  " + b.bucket, "\(Format.bytes(b.payloadBytes + b.metadataBytes)) · \(Format.compact(Double(b.objectCount))) obj")
@@ -87,8 +90,8 @@ struct SnapshotContent: View {
                         .font(.callout)
                 }
                 row(dot: nil, "KV namespaces", "\(snapshot.kvNamespaces.count)")
-            }
-            billingSection
+            } }
+            if settings.shows(.billing) { billingSection }
         }
     }
 
@@ -142,7 +145,7 @@ struct SnapshotContent: View {
     // MARK: Billing
 
     @ViewBuilder private var billingSection: some View {
-        let est = snapshot.costEstimate()
+        let est = snapshot.costEstimate(prices: settings.prices)
         let failure = snapshot.sections["billing"]
         VStack(alignment: .leading, spacing: 4) {
             HStack {

@@ -1,0 +1,106 @@
+import Testing
+import Foundation
+@testable import CloudflareKit
+
+@Suite struct AlertEngineTests {
+    let settings = AppSettings()
+
+    private func eval(_ snap: Snapshot, settings: AppSettings? = nil, active: [String: ActiveAlert] = [:]) -> AlertEvaluation {
+        AlertEngine.evaluate(snapshot: snap, settings: settings ?? self.settings, active: active, now: Fx.now)
+    }
+
+    @Test func downTunnelRaisesCriticalAlertOnce() {
+        let snap = Fx.snapshot(tunnels: [Fx.tunnel("home", "down"), Fx.tunnel("ok", "healthy"), Fx.tunnel("idle", "inactive")])
+        let first = eval(snap)
+        #expect(first.fresh.count == 1)
+        #expect(first.fresh[0].severity == .critical)
+        #expect(first.fresh[0].title.contains("home") && first.fresh[0].title.contains("down"))
+        let second = eval(snap, active: first.active)
+        #expect(second.fresh.isEmpty, "no repeat while the condition persists")
+        #expect(second.recovered.isEmpty)
+    }
+
+    @Test func degradedTunnelIsAWarning() {
+        let e = eval(Fx.snapshot(tunnels: [Fx.tunnel("lab", "degraded")]))
+        #expect(e.fresh.first?.severity == .warning)
+    }
+
+    @Test func recoveryIsReportedOnceWhenConditionClears() {
+        let down = eval(Fx.snapshot(tunnels: [Fx.tunnel("home", "down")]))
+        let up = eval(Fx.snapshot(tunnels: [Fx.tunnel("home", "healthy")]), active: down.active)
+        #expect(up.recovered.count == 1)
+        #expect(up.recovered[0].severity == .info)
+        #expect(up.recovered[0].title.contains("home"))
+        #expect(up.active.isEmpty)
+        #expect(eval(Fx.snapshot(tunnels: [Fx.tunnel("home", "healthy")]), active: up.active).recovered.isEmpty)
+    }
+
+    @Test func recoveryNotificationsCanBeDisabled() {
+        var s = settings; s.alerts.notifyOnRecovery = false
+        let down = eval(Fx.snapshot(tunnels: [Fx.tunnel("home", "down")]), settings: s)
+        let up = eval(Fx.snapshot(tunnels: [Fx.tunnel("home", "healthy")]), settings: s, active: down.active)
+        #expect(up.recovered.isEmpty && up.active.isEmpty)
+    }
+
+    @Test func failedPagesDeploymentAlertsPerDeployment() {
+        let failed = eval(Fx.snapshot(pages: [Fx.page("site", "failure")]))
+        #expect(failed.fresh.count == 1 && failed.fresh[0].title.contains("site"))
+        let samePersisting = eval(Fx.snapshot(pages: [Fx.page("site", "failure")]), active: failed.active)
+        #expect(samePersisting.fresh.isEmpty)
+        // fixed, then a *new* failure later -> alerts again
+        let fixed = eval(Fx.snapshot(pages: [Fx.page("site", "success", at: "2026-11-08T11:00:00Z")]), active: failed.active)
+        #expect(fixed.recovered.count == 1)
+        let again = eval(Fx.snapshot(pages: [Fx.page("site", "failure", at: "2026-11-08T11:30:00Z")]), active: fixed.active)
+        #expect(again.fresh.count == 1)
+    }
+
+    @Test func errorRateNeedsBothThresholdAndMinimumTraffic() {
+        #expect(eval(Fx.snapshot(requests24h: 1000, errors24h: 60)).fresh.contains { $0.key == "http.errorRate" })   // 6%
+        #expect(!eval(Fx.snapshot(requests24h: 1000, errors24h: 40)).fresh.contains { $0.key == "http.errorRate" })  // 4%
+        #expect(eval(Fx.snapshot(requests24h: 50, errors24h: 50)).fresh.isEmpty, "below minimum request volume")
+        let e = eval(Fx.snapshot(requests24h: 1000, errors24h: 72)).fresh.first { $0.key == "http.errorRate" }
+        #expect(e?.title.contains("7.2%") == true)
+    }
+
+    @Test func requestUsageLimitOnlyWhenConfigured() {
+        #expect(eval(Fx.snapshot(requests24h: 5_000_000)).fresh.isEmpty, "off by default")
+        var s = settings; s.alerts.requestsPer24hLimit = 1_000_000
+        #expect(eval(Fx.snapshot(requests24h: 5_000_000), settings: s).fresh.contains { $0.key == "usage.requests24h" })
+        #expect(eval(Fx.snapshot(requests24h: 900_000), settings: s).fresh.isEmpty)
+    }
+
+    @Test func spendLimitUsesTheEstimate() {
+        let sub = Snapshot.SubscriptionRow(id: "s", name: "Workers Paid", price: 20, currency: "USD", frequency: "monthly", state: "Paid", periodEnd: nil)
+        let over = eval(Fx.snapshot(subscriptions: [sub]))                     // default limit $10
+        #expect(over.fresh.contains { $0.key == "spend.mtd" && $0.title.contains("$20.00") })
+        var s = settings; s.alerts.monthlySpendLimit = nil
+        #expect(eval(Fx.snapshot(subscriptions: [sub]), settings: s).fresh.isEmpty)
+    }
+
+    @Test func staleDataAlertsButNeverSyncedDoesNot() {
+        #expect(eval(Fx.snapshot(lastSuccessAge: 3 * 3600)).fresh.contains { $0.key == "sync.stale" })
+        #expect(eval(Fx.snapshot(lastSuccessAge: 60)).fresh.isEmpty)
+        #expect(eval(Fx.snapshot(lastSuccessAge: nil)).fresh.isEmpty)
+    }
+
+    @Test func perRuleTogglesAreRespected() {
+        var s = settings
+        s.alerts.tunnelDown = false; s.alerts.pagesFailure = false; s.alerts.staleData = false
+        let snap = Fx.snapshot(tunnels: [Fx.tunnel("a", "down")], pages: [Fx.page("p", "failure")], lastSuccessAge: 10 * 3600)
+        #expect(eval(snap, settings: s).fresh.isEmpty)
+    }
+
+    @Test func disabledAlertsStaySilentButTrackStateSoReenablingDoesNotSpam() {
+        var off = settings; off.alerts.enabled = false
+        let snap = Fx.snapshot(tunnels: [Fx.tunnel("a", "down")])
+        let silent = eval(snap, settings: off)
+        #expect(silent.fresh.isEmpty && silent.recovered.isEmpty)
+        #expect(silent.active.keys.contains("tunnel.id-a"))
+        #expect(eval(snap, active: silent.active).fresh.isEmpty)
+    }
+
+    @Test func freshAlertsAreSortedBySeverityThenKey() {
+        let e = eval(Fx.snapshot(tunnels: [Fx.tunnel("z", "degraded"), Fx.tunnel("a", "down")]))
+        #expect(e.fresh.map(\.severity) == [.critical, .warning])
+    }
+}

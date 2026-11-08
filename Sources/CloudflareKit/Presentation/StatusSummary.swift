@@ -16,26 +16,41 @@ public enum HealthState: String, CaseIterable, Sendable {
 
 public struct StatusSummary: Sendable, Equatable {
     public let state: HealthState
+    /// Text shown next to the menu bar icon (depends on the chosen format).
     public let title: String
+    /// Always "N zones · M workers"; used inside the popover.
+    public let headline: String
     /// Human-readable problems worth the user's attention (down tunnel, failed deployment).
     public let issues: [String]
 
-    public init(state: HealthState, title: String, issues: [String] = []) {
-        self.state = state; self.title = title; self.issues = issues
+    public init(state: HealthState, title: String, headline: String? = nil, issues: [String] = []) {
+        self.state = state; self.title = title; self.headline = headline ?? title; self.issues = issues
     }
 
-    public static func make(snapshot: Snapshot?, now: Date, maxAge: TimeInterval) -> StatusSummary {
+    public static func make(
+        snapshot: Snapshot?, now: Date, maxAge: TimeInterval,
+        titleFormat: TitleFormat = .counts, prices: PriceTable = .default
+    ) -> StatusSummary {
         guard let snapshot, snapshot.lastSuccess != nil else { return .init(state: .noData, title: "No data") }
         let issues = attention(snapshot)
-        let title = "\(plural(snapshot.zones.count, "zone")) · \(plural(snapshot.workers.count, "worker"))"
+        let counts = "\(plural(snapshot.zones.count, "zone")) · \(plural(snapshot.workers.count, "worker"))"
+        let estimate = snapshot.costEstimate(prices: prices)
+        let cost = Format.money(estimate.total, currency: estimate.currency)
+        let title: String
+        switch titleFormat {
+        case .counts: title = counts
+        case .cost: title = cost
+        case .countsAndCost: title = "\(counts) · \(cost)"
+        case .iconOnly: title = ""
+        }
         if Staleness.isStale(lastSuccess: snapshot.lastSuccess?.startedAt, now: now, maxAge: maxAge) {
-            return .init(state: .stale, title: title, issues: issues)
+            return .init(state: .stale, title: title, headline: counts, issues: issues)
         }
         let failedSection = snapshot.sections.values.contains { !$0.ok }
         if snapshot.lastRun?.success == false || failedSection || !issues.isEmpty {
-            return .init(state: .warning, title: title, issues: issues)
+            return .init(state: .warning, title: title, headline: counts, issues: issues)
         }
-        return .init(state: .ok, title: title)
+        return .init(state: .ok, title: title, headline: counts)
     }
 
     static func attention(_ s: Snapshot) -> [String] {

@@ -95,7 +95,7 @@ public enum UsageAggregator {
 }
 
 /// Editable list prices used for the *estimate* (Cloudflare does not expose month-to-date cost for every account).
-public struct PriceTable: Sendable, Equatable {
+public struct PriceTable: Codable, Sendable, Equatable {
     public var r2FreeStorageGB = 10.0
     public var r2PerGBMonth = 0.015
     public var r2ClassAFreeMillions = 1.0

@@ -1,35 +1,92 @@
 import Foundation
 import Observation
+import UserNotifications
 import CloudflareKit
 
-/// Observable view state. Reads the local SQLite database only; it never touches the network or the token.
+/// Observable view state. Reads the local SQLite database only; it never touches the network or the API token.
 @MainActor
 @Observable
 final class AppState {
     private(set) var snapshot: Snapshot?
     private(set) var loadError: String?
     private(set) var now = Date()
+    private(set) var settings: AppSettings
+    private(set) var notificationStatus: UNAuthorizationStatus = .notDetermined
+    private(set) var loginItemState: LoginItemService.State = .disabled
+    private(set) var loginItemError: String?
 
-    /// Data older than this is flagged stale (3x a 5-minute cron interval).
-    let maxAge: TimeInterval = 15 * 60
+    let notifications = NotificationService()
+    let loginItem = LoginItemService()
 
-    var summary: StatusSummary { StatusSummary.make(snapshot: snapshot, now: now, maxAge: maxAge) }
+    var maxAge: TimeInterval { TimeInterval(settings.staleAfterMinutes * 60) }
+    var summary: StatusSummary {
+        StatusSummary.make(snapshot: snapshot, now: now, maxAge: maxAge, titleFormat: settings.titleFormat, prices: settings.prices)
+    }
     var updatedText: String { Staleness.ageDescription(since: snapshot?.lastSuccess?.startedAt, now: now) }
+    var databasePath: String { DatabasePaths.databaseURL().path }
 
+    @ObservationIgnored private let persistence = SettingsPersistence()
+    @ObservationIgnored private let coordinator: AlertCoordinator
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var lastSignature: [Date?] = []
+
+    init() {
+        settings = persistence.load()
+        coordinator = AlertCoordinator(notifier: notifications)
+    }
 
     func start() {
         guard task == nil else { return }
         task = Task { [weak self] in
+            await self?.refreshSystemStatus()
+            if self?.settings.alerts.enabled == true { await self?.notifications.requestAuthorization() }
             while !Task.isCancelled {
-                await self?.reload(force: false)
-                try? await Task.sleep(for: .seconds(5))
+                await self?.tick()
+                let seconds = self?.settings.refreshSeconds ?? 5
+                try? await Task.sleep(for: .seconds(seconds))
             }
         }
     }
 
     func stop() { task?.cancel(); task = nil }
+
+    /// Applies a settings change, validates it, saves it and re-evaluates alerts.
+    func update(_ change: (inout AppSettings) -> Void) {
+        var next = settings
+        change(&next)
+        settings = next.normalized()
+        persistence.save(settings)
+        if settings.alerts.enabled { Task { await notifications.requestAuthorization(); await refreshSystemStatus() } }
+        Task { await coordinator.process(snapshot: snapshot, settings: settings, now: Date()) }
+    }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        do {
+            try loginItem.setEnabled(on)
+            loginItemError = nil
+        } catch {
+            loginItemError = error.localizedDescription
+        }
+        loginItemState = loginItem.state
+    }
+
+    func refreshSystemStatus() async {
+        notificationStatus = await notifications.authorizationStatus()
+        loginItemState = loginItem.state
+    }
+
+    func sendTestNotification() async {
+        await notifications.requestAuthorization()
+        await notifications.post(Alert(key: "test", title: "Cloudflare Status Bar", body: "Notifications are working.",
+                                       severity: .info, resolvedTitle: ""))
+        await refreshSystemStatus()
+    }
+
+    /// One poll: reload if the database changed, then always evaluate alerts (staleness is time-based).
+    private func tick() async {
+        await reload(force: false)
+        await coordinator.process(snapshot: snapshot, settings: settings, now: now)
+    }
 
     /// Re-reads the database. Cheap change detection (file mtimes) avoids needless work every tick.
     func reload(force: Bool) async {

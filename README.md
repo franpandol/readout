@@ -27,7 +27,9 @@ Requires macOS 14+, Xcode 16+ (Swift 6).
 - Phase 2: Pages, tunnels, R2, D1, KV. Done.
 - Phase 3: traffic (24h / 7d / month-to-date, 14-day sparkline), Workers usage, R2 storage and operations,
   subscriptions, invoices and an *estimated* month-to-date cost. Done.
-- Next: Phase 4 (alerts, notifications, settings window, launch at login).
+- Phase 4: macOS notifications for down/degraded tunnels, failed Pages deployments, error-rate spikes,
+  request and spend limits, and stale data; settings window; launch at login. Done.
+- Next: Phase 5 (icon, signing, distribution).
 
 ## Notes
 
@@ -40,3 +42,14 @@ Requires macOS 14+, Xcode 16+ (Swift 6).
   seen by storage analytics.
 - The API client is read-only: GET requests, plus POST of GraphQL queries to `/graphql` only (mutations are
   refused before anything is sent).
+
+## Alerts and settings
+
+- Each problem notifies once when it starts and once when it clears (optional). State is persisted, so
+  restarting the app does not re-notify. Alerts are evaluated on every tick, which is how a dead cron job
+  or revoked token surfaces as a "data is stale" alert.
+- The error-rate alert needs a minimum request volume, so a handful of failed requests on a quiet day does
+  not fire it.
+- Settings (menu bar text, refresh interval, stale threshold, visible sections, alert thresholds, R2
+  prices, launch at login) are stored in `UserDefaults` as JSON. The API token is not an app setting: it
+  lives in `~/.config/cfsync/.env`, used only by `cfsync`.
