@@ -12,7 +12,7 @@ struct PopoverView: View {
             header
             if !state.summary.issues.isEmpty { IssuesBanner(issues: state.summary.issues) }
             if let error = state.loadError {
-                Text(error).font(.callout).foregroundStyle(.secondary)
+                Text(error).font(.callout).foregroundStyle(Theme.muted)
             } else if let snap = state.snapshot {
                 ScrollView { SnapshotContent(snapshot: snap, settings: state.settings).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 420)
@@ -20,20 +20,20 @@ struct PopoverView: View {
             Divider()
             HStack {
                 Label("Updated \(state.updatedText)", systemImage: state.summary.state.symbolName)
-                    .font(.caption).foregroundStyle(state.summary.state == .ok ? Color.secondary : Color.orange)
+                    .font(.caption).foregroundStyle(state.summary.state == .ok ? Theme.muted : Theme.warning)
                 Spacer()
                 Button("Settings…", action: onSettings).buttonStyle(.link).font(.caption)
                 Button("Quit", action: onQuit).buttonStyle(.link).font(.caption)
             }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: 440)
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(state.snapshot?.account?.name ?? "Cloudflare").font(.headline).lineLimit(1)
-            Text(state.summary.headline).font(.subheadline).foregroundStyle(.secondary)
+            Text(state.summary.headline).font(.subheadline).foregroundStyle(Theme.muted)
         }
     }
 }
@@ -110,7 +110,7 @@ struct SnapshotContent: View {
                     Text("Workers AI").font(.subheadline.weight(.semibold))
                     if !status.ok { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                     Spacer()
-                    Text("resets in \(allowance.resetDescription)").font(.caption).foregroundStyle(.secondary)
+                    Text("resets in \(allowance.resetDescription)").font(.caption).foregroundStyle(Theme.muted)
                 }
                 ProgressView(value: min(allowance.fraction, 1)).tint(tint)
                 HStack {
@@ -123,7 +123,7 @@ struct SnapshotContent: View {
                 if !allowance.isStale { workersAIDetails(allowance) }
                 aiHistoryChart
                 if !status.ok, let error = status.error {
-                    Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
+                    Text(error).font(.caption).foregroundStyle(Theme.warning).lineLimit(3)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -140,7 +140,7 @@ struct SnapshotContent: View {
                     .font(.caption.weight(.semibold)).foregroundStyle(.red)
             } else {
                 Text("\(Format.compact(p.neuronsPerHour))/h now · ~\(Format.compact(p.projectedAtReset)) by reset")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Theme.muted)
             }
         }
         let models = snapshot.aiModels.filter { $0.neurons > 0 }
@@ -150,14 +150,14 @@ struct SnapshotContent: View {
                     HStack(spacing: 6) {
                         Text(Format.modelName(m.model)).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        if let ms = m.avgInferenceMs { Text(duration(ms)).foregroundStyle(.tertiary) }
+                        if let ms = m.avgInferenceMs { Text(duration(ms)).foregroundStyle(Theme.faint) }
                         Text(Format.compact(m.neurons)).monospacedDigit()
                         Text(String(format: "%.0f%%", m.neurons / max(allowance.used, 1) * 100))
-                            .monospacedDigit().foregroundStyle(.secondary).frame(width: 34, alignment: .trailing)
+                            .monospacedDigit().foregroundStyle(Theme.muted).frame(width: 34, alignment: .trailing)
                     }
                 }
                 if models.count > 3 {
-                    Text("+\(models.count - 3) more models").foregroundStyle(.secondary)
+                    Text("+\(models.count - 3) more models").foregroundStyle(Theme.muted)
                 }
             }
             .font(.caption)
@@ -168,20 +168,20 @@ struct SnapshotContent: View {
             let tokensOut = snapshot.usage("ai", "output_tokens", "today") ?? 0
             Text("\(Format.compact(requests)) requests today"
                  + (tokensIn + tokensOut > 0 ? " · \(Format.compact(tokensIn)) in / \(Format.compact(tokensOut)) out tokens" : ""))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Theme.muted)
         }
         let sources = snapshot.aiSources.filter { $0.neurons > 0 }
         if sources.count > 1 {
             Text("By source: " + sources.map { "\($0.key) \(Format.compact($0.neurons))" }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                .font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
         }
         let tags = snapshot.aiTags.filter { !$0.key.isEmpty && $0.neurons > 0 }
         if !tags.isEmpty {
             Text("Tags: " + tags.prefix(4).map { "\($0.key) \(Format.compact($0.neurons))" }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                .font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
         }
         if let summary = AIErrorText.summary(snapshot.aiErrors) {
-            Text(summary).font(.caption).foregroundStyle(.orange).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            Text(summary).font(.caption).foregroundStyle(Theme.warning).lineLimit(3).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -196,11 +196,11 @@ struct SnapshotContent: View {
                             .foregroundStyle($0.value >= limit ? Color.red : Color.blue.opacity(0.7))
                     }
                     RuleMark(y: .value("Allowance", limit))
-                        .foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .foregroundStyle(Theme.muted).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
                 .chartXAxis(.hidden).chartYAxis(.hidden)
                 .frame(height: 36)
-                Text(aiHistoryCaption(points, limit: limit)).font(.caption2).foregroundStyle(.secondary)
+                Text(aiHistoryCaption(points, limit: limit)).font(.caption2).foregroundStyle(Theme.muted)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Workers AI neurons per day over the last 14 days")
@@ -230,7 +230,7 @@ struct SnapshotContent: View {
             Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 2) {
                 GridRow {
                     Text("").gridColumnAlignment(.leading)
-                    ForEach(["24h", "7d", "Month"], id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                    ForEach(["24h", "7d", "Month"], id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.muted) }
                 }
                 groupHeader("Zones (HTTP, all zones)")
                 usageRow("Requests") { Format.compact(snapshot.usage("http", "requests", $0) ?? 0) }
@@ -249,7 +249,7 @@ struct SnapshotContent: View {
 
     private func groupHeader(_ title: String) -> some View {
         GridRow {
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(Theme.muted)
                 .gridCellColumns(4).gridColumnAlignment(.leading)
         }
     }
@@ -271,7 +271,7 @@ struct SnapshotContent: View {
                 }
                 .chartXAxis(.hidden).chartYAxis(.hidden)
                 .frame(height: 34)
-                Text("Zone requests, last 14 days").font(.caption2).foregroundStyle(.secondary)
+                Text("Zone requests, last 14 days").font(.caption2).foregroundStyle(Theme.muted)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Zone requests over the last 14 days")
@@ -289,7 +289,7 @@ struct SnapshotContent: View {
                 if failure?.ok == false { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             }
             if let failure, !failure.ok, let error = failure.error {
-                Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
+                Text(error).font(.caption).foregroundStyle(Theme.warning).lineLimit(3)
             }
             row(dot: nil, "Month to date (estimate)", Format.money(est.total, currency: est.currency))
             ForEach(snapshot.subscriptions, id: \.id) { sub in
@@ -305,7 +305,7 @@ struct SnapshotContent: View {
                 row(dot: nil, "Next invoice (est.)", Format.money(next.amount, currency: snapshot.invoices.first?.currency ?? "USD"))
             }
             Text("Estimates use list prices; Cloudflare doesn't expose the next invoice amount.")
-                .font(.caption2).foregroundStyle(.tertiary)
+                .font(.caption2).foregroundStyle(Theme.faint)
         }
     }
 
@@ -332,12 +332,12 @@ struct SnapshotContent: View {
             if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
             Text(title).lineLimit(1)
             Spacer()
-            if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            if let detail { Text(detail).font(.caption).foregroundStyle(Theme.muted) }
         }
     }
 
     private func empty(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary)
+        Text(text).font(.callout).foregroundStyle(Theme.muted)
     }
 
     @ViewBuilder
@@ -349,9 +349,21 @@ struct SnapshotContent: View {
                 if failure?.ok == false { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             }
             if let failure, !failure.ok, let error = failure.error {
-                Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
+                Text(error).font(.caption).foregroundStyle(Theme.warning).lineLimit(3)
             }
             content()
         }
     }
+}
+
+/// Text colours tuned for contrast on the translucent popover background (the system secondary/tertiary
+/// greys and plain orange are hard to read on it).
+private enum Theme {
+    static let muted = Color.primary.opacity(0.78)
+    static let faint = Color.primary.opacity(0.62)
+    static let warning = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 1.0, green: 0.72, blue: 0.30, alpha: 1)
+            : NSColor(red: 0.62, green: 0.28, blue: 0.0, alpha: 1)
+    })
 }
