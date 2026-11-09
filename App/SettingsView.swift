@@ -100,6 +100,16 @@ private struct AlertsTab: View {
                     value: Binding(get: { state.settings.alerts.requestsPer24hLimit.map(Double.init) },
                                    set: { v in state.update { $0.alerts.requestsPer24hLimit = v.map { Int($0) } } }),
                     fallback: 1_000_000)
+                Toggle("Workers AI free allowance (neurons / day)", isOn: bind(state, \.alerts.workersAI))
+                if state.settings.alerts.workersAI {
+                    HStack {
+                        Text("  Daily allowance")
+                        TextField("", value: bind(state, \.alerts.workersAIDailyLimit), format: .number)
+                            .frame(width: 80).multilineTextAlignment(.trailing)
+                        Text("neurons (resets 00:00 UTC)")
+                    }.font(.callout)
+                    OptionalNumber(title: "  Warn at (% of allowance)", value: bind(state, \.alerts.workersAIWarnPercent), fallback: 80)
+                }
                 OptionalNumber(title: "Estimated month spend above ($)", value: bind(state, \.alerts.monthlySpendLimit), fallback: 10)
             }
             .disabled(!state.settings.alerts.enabled)

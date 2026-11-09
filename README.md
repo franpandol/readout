@@ -29,6 +29,9 @@ Requires macOS 14+, Xcode 16+ (Swift 6).
   subscriptions, invoices and an *estimated* month-to-date cost. Done.
 - Phase 4: macOS notifications for down/degraded tunnels, failed Pages deployments, error-rate spikes,
   request and spend limits, and stale data; settings window; launch at login. Done.
+- Workers AI: neurons used today (UTC) against the free 10,000/day allowance, as a meter at the top of the popover
+  with a reset countdown. Alerts at a configurable percentage (default 80%) and when the limit is reached; the
+  allowance and threshold are editable in Settings → Alerts. Synced every 5 minutes.
 - Next: Phase 5 (icon, signing, distribution).
 
 ## Notes

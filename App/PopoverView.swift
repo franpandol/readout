@@ -58,6 +58,7 @@ struct SnapshotContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if settings.shows(.workersAI) { workersAISection }
             if settings.shows(.zones) { section("Zones", count: snapshot.zones.count, key: "zones") {
                 ForEach(snapshot.zones, id: \.id) { zone in
                     row(dot: zone.status == "active" && !zone.paused ? .green : .orange, zone.name, zone.plan)
@@ -92,6 +93,41 @@ struct SnapshotContent: View {
                 row(dot: nil, "KV namespaces", "\(snapshot.kvNamespaces.count)")
             } }
             if settings.shows(.billing) { billingSection }
+        }
+    }
+
+    // MARK: Workers AI
+
+    @ViewBuilder private var workersAISection: some View {
+        if let status = snapshot.sections["workers_ai"] {
+            let allowance = AIAllowance(used: snapshot.usage("ai", "neurons", "today") ?? 0,
+                                        limit: Double(settings.alerts.workersAIDailyLimit),
+                                        updatedAt: status.updatedAt, now: Date())
+            let level = allowance.level(warnPercent: settings.alerts.workersAIWarnPercent)
+            let tint: Color = switch level { case .ok: .green; case .warning: .orange; case .exceeded: .red }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Workers AI").font(.subheadline.weight(.semibold))
+                    if !status.ok { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    Spacer()
+                    Text("resets in \(allowance.resetDescription)").font(.caption).foregroundStyle(.secondary)
+                }
+                ProgressView(value: min(allowance.fraction, 1)).tint(tint)
+                HStack {
+                    Text("\(Format.compact(allowance.used)) / \(Format.compact(allowance.limit)) neurons today")
+                        .monospacedDigit()
+                    Spacer()
+                    Text(String(format: "%.0f%%", allowance.fraction * 100)).monospacedDigit().foregroundStyle(tint)
+                }
+                .font(.callout)
+                if let requests = snapshot.usage("ai", "requests", "today"), requests > 0, !allowance.isStale {
+                    Text("\(Format.compact(requests)) requests").font(.caption).foregroundStyle(.secondary)
+                }
+                if !status.ok, let error = status.error {
+                    Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
+                }
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 
