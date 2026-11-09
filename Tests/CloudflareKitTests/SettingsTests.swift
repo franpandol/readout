@@ -37,6 +37,42 @@ import Foundation
         #expect(s.alerts.enabled && s.staleAfterMinutes == 15, "new fields take defaults")
     }
 
+    @Test func workersAIDefaultsAreTenThousandNeuronsWarningAtEightyPercent() {
+        let a = AppSettings().alerts
+        #expect(a.workersAI && a.workersAIDailyLimit == 10_000 && a.workersAIWarnPercent == 80)
+    }
+
+    @Test func workersAIAlertValuesAreClamped() {
+        var s = AppSettings()
+        s.alerts.workersAIDailyLimit = 0; s.alerts.workersAIWarnPercent = 500
+        var n = s.normalized()
+        #expect(n.alerts.workersAIDailyLimit == 1 && n.alerts.workersAIWarnPercent == 100)
+        s.alerts.workersAIWarnPercent = -5
+        n = s.normalized()
+        #expect(n.alerts.workersAIWarnPercent == nil, "non-positive means off")
+    }
+
+    @Test func workersAISectionAppearsForUsersWhoSavedSettingsBeforeItExisted() throws {
+        let old = #"{"visibleSections":["zones","workers","pages"],"alerts":{}}"#
+        let s = try JSONDecoder().decode(AppSettings.self, from: Data(old.utf8))
+        #expect(s.shows(.workersAI), "newly added section is shown once")
+        #expect(s.shows(.zones) && !s.shows(.billing), "other choices are preserved")
+    }
+
+    @Test func hidingWorkersAIStaysHiddenAfterReload() {
+        let p = SettingsPersistence(defaults: defaults())
+        var s = AppSettings(); s.visibleSections.remove(.workersAI)
+        p.save(s)
+        #expect(!p.load().shows(.workersAI))
+    }
+
+    @Test func disabledWarningStaysDisabledAfterReload() {
+        let p = SettingsPersistence(defaults: defaults())
+        var s = AppSettings(); s.alerts.workersAIWarnPercent = nil
+        p.save(s)
+        #expect(p.load().alerts.workersAIWarnPercent == nil)
+    }
+
     @Test func valuesAreClampedToSafeRanges() {
         var s = AppSettings()
         s.refreshSeconds = 0; s.staleAfterMinutes = 1; s.alerts.errorRatePercent = 500

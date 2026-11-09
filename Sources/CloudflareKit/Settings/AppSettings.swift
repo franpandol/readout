@@ -1,11 +1,12 @@
 import Foundation
 
 public enum DashboardSection: String, Codable, CaseIterable, Sendable {
-    case zones, workers, pages, tunnels, traffic, storage, billing
+    case zones, workers, workersAI, pages, tunnels, traffic, storage, billing
     public var title: String {
         switch self {
         case .zones: "Zones"
         case .workers: "Workers"
+        case .workersAI: "Workers AI"
         case .pages: "Pages"
         case .tunnels: "Tunnels"
         case .traffic: "Traffic"
@@ -40,12 +41,18 @@ public struct AlertSettings: Codable, Sendable, Equatable {
     public var monthlySpendLimit: Double? = 10
     public var staleData = true
     public var notifyOnRecovery = true
+    /// Workers AI free allowance: neurons per day (resets 00:00 UTC) and the master toggle for its alerts.
+    public var workersAI = true
+    public var workersAIDailyLimit = 10_000
+    /// Warn at this percentage of the daily limit. nil = off (the alert at 100% stays on).
+    public var workersAIWarnPercent: Double? = 80
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case enabled, tunnelDown, pagesFailure, errorRate, errorRatePercent, errorRateMinRequests
         case requestsPer24hLimit, monthlySpendLimit, staleData, notifyOnRecovery
+        case workersAI, workersAIDailyLimit, workersAIWarnPercent
     }
 
     public init(from decoder: Decoder) throws {
@@ -62,6 +69,9 @@ public struct AlertSettings: Codable, Sendable, Equatable {
         monthlySpendLimit = c.contains(.monthlySpendLimit) ? try c.decodeIfPresent(Double.self, forKey: .monthlySpendLimit) : d.monthlySpendLimit
         staleData = try c.decodeIfPresent(Bool.self, forKey: .staleData) ?? d.staleData
         notifyOnRecovery = try c.decodeIfPresent(Bool.self, forKey: .notifyOnRecovery) ?? d.notifyOnRecovery
+        workersAI = try c.decodeIfPresent(Bool.self, forKey: .workersAI) ?? d.workersAI
+        workersAIDailyLimit = try c.decodeIfPresent(Int.self, forKey: .workersAIDailyLimit) ?? d.workersAIDailyLimit
+        workersAIWarnPercent = c.contains(.workersAIWarnPercent) ? try c.decodeIfPresent(Double.self, forKey: .workersAIWarnPercent) : d.workersAIWarnPercent
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -76,6 +86,9 @@ public struct AlertSettings: Codable, Sendable, Equatable {
         try c.encode(monthlySpendLimit, forKey: .monthlySpendLimit)
         try c.encode(staleData, forKey: .staleData)
         try c.encode(notifyOnRecovery, forKey: .notifyOnRecovery)
+        try c.encode(workersAI, forKey: .workersAI)
+        try c.encode(workersAIDailyLimit, forKey: .workersAIDailyLimit)
+        try c.encode(workersAIWarnPercent, forKey: .workersAIWarnPercent)   // writes null when off
     }
 }
 
@@ -87,10 +100,13 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var visibleSections = Set(DashboardSection.allCases)
     public var alerts = AlertSettings()
     public var prices = PriceTable.default
+    /// Bumped when a new `DashboardSection` is added, so it can be shown once to users with saved settings.
+    var sectionsVersion = AppSettings.currentSectionsVersion
+    static let currentSectionsVersion = 1
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case refreshSeconds, staleAfterMinutes, titleFormat, visibleSections, alerts, prices }
+    enum CodingKeys: String, CodingKey { case refreshSeconds, staleAfterMinutes, titleFormat, visibleSections, alerts, prices, sectionsVersion }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -101,6 +117,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
         visibleSections = try c.decodeIfPresent(Set<DashboardSection>.self, forKey: .visibleSections) ?? d.visibleSections
         alerts = try c.decodeIfPresent(AlertSettings.self, forKey: .alerts) ?? d.alerts
         prices = try c.decodeIfPresent(PriceTable.self, forKey: .prices) ?? d.prices
+        // Settings saved before version 1 predate the Workers AI section: show it once, keep their other choices.
+        let saved = try c.decodeIfPresent(Int.self, forKey: .sectionsVersion) ?? 0
+        if saved < 1 { visibleSections.insert(.workersAI) }
+        sectionsVersion = Self.currentSectionsVersion
     }
 
     public func shows(_ section: DashboardSection) -> Bool { visibleSections.contains(section) }
@@ -113,6 +133,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         s.alerts.errorRateMinRequests = min(max(alerts.errorRateMinRequests, 0), 10_000_000)
         s.alerts.requestsPer24hLimit = alerts.requestsPer24hLimit.flatMap { $0 > 0 ? $0 : nil }
         s.alerts.monthlySpendLimit = alerts.monthlySpendLimit.flatMap { $0 > 0 ? $0 : nil }
+        s.alerts.workersAIDailyLimit = min(max(alerts.workersAIDailyLimit, 1), 100_000_000)
+        s.alerts.workersAIWarnPercent = alerts.workersAIWarnPercent.flatMap { $0 > 0 ? min($0, 100) : nil }
         s.prices.r2FreeStorageGB = max(0, prices.r2FreeStorageGB)
         s.prices.r2PerGBMonth = max(0, prices.r2PerGBMonth)
         s.prices.r2ClassAFreeMillions = max(0, prices.r2ClassAFreeMillions)

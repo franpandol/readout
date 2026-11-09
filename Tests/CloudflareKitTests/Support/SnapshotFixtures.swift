@@ -12,14 +12,16 @@ enum Fx {
     static func snapshot(
         tunnels: [Snapshot.TunnelRow] = [], pages: [Snapshot.PageRow] = [],
         requests24h: Double = 1000, errors24h: Double = 0,
-        subscriptions: [Snapshot.SubscriptionRow] = [], lastSuccessAge: TimeInterval? = 60
+        subscriptions: [Snapshot.SubscriptionRow] = [], lastSuccessAge: TimeInterval? = 60,
+        aiNeurons: Double? = nil
     ) -> Snapshot {
         let last = lastSuccessAge.map { run(age: $0) }
+        let ai = aiNeurons.map { [UsageValue(source: "ai", metric: "neurons", window: "today", value: $0)] } ?? []
         return Snapshot(
             account: nil, zones: [], workers: [], sections: [:], lastRun: last, lastSuccess: last,
             pages: pages, tunnels: tunnels,
             usage: [UsageValue(source: "http", metric: "requests", window: "24h", value: requests24h),
-                    UsageValue(source: "http", metric: "errors", window: "24h", value: errors24h)],
+                    UsageValue(source: "http", metric: "errors", window: "24h", value: errors24h)] + ai,
             subscriptions: subscriptions)
     }
 

@@ -69,6 +69,41 @@ import Foundation
         #expect(eval(Fx.snapshot(requests24h: 900_000), settings: s).fresh.isEmpty)
     }
 
+    @Test func workersAIWarnsAtThresholdAndIsCriticalAtTheLimit() {
+        #expect(eval(Fx.snapshot(aiNeurons: 7_999)).fresh.isEmpty, "below the 80% default")
+        #expect(eval(Fx.snapshot()).fresh.isEmpty, "no AI data, no alert")
+
+        let warn = eval(Fx.snapshot(aiNeurons: 8_000)).fresh
+        #expect(warn.map(\.key) == ["ai.neurons.warn"])
+        #expect(warn.first?.severity == .warning)
+        #expect(warn.first?.title.contains("8.0K") == true && warn.first?.title.contains("10.0K") == true)
+
+        let full = eval(Fx.snapshot(aiNeurons: 10_000)).fresh
+        #expect(Set(full.map(\.key)) == ["ai.neurons.warn", "ai.neurons.limit"])
+        #expect(full.first { $0.key == "ai.neurons.limit" }?.severity == .critical)
+    }
+
+    @Test func workersAIAlertEscalatesWithoutSpuriousRecovery() {
+        let warn = eval(Fx.snapshot(aiNeurons: 8_500))
+        let full = eval(Fx.snapshot(aiNeurons: 10_500), active: warn.active)
+        #expect(full.fresh.map(\.key) == ["ai.neurons.limit"])
+        #expect(full.recovered.isEmpty)
+        let reset = eval(Fx.snapshot(aiNeurons: 0), active: full.active)
+        #expect(Set(reset.recovered.map(\.key)) == ["ai.neurons.warn", "ai.neurons.limit"])
+    }
+
+    @Test func workersAIThresholdAndLimitAreConfigurable() {
+        var s = settings
+        s.alerts.workersAIDailyLimit = 1_000
+        s.alerts.workersAIWarnPercent = 50
+        #expect(eval(Fx.snapshot(aiNeurons: 500), settings: s).fresh.map(\.key) == ["ai.neurons.warn"])
+        s.alerts.workersAIWarnPercent = nil     // warning off, hard-limit alert stays
+        #expect(eval(Fx.snapshot(aiNeurons: 500), settings: s).fresh.isEmpty)
+        #expect(eval(Fx.snapshot(aiNeurons: 1_000), settings: s).fresh.map(\.key) == ["ai.neurons.limit"])
+        s.alerts.workersAI = false              // master toggle silences both
+        #expect(eval(Fx.snapshot(aiNeurons: 5_000), settings: s).fresh.isEmpty)
+    }
+
     @Test func spendLimitUsesTheEstimate() {
         let sub = Snapshot.SubscriptionRow(id: "s", name: "Workers Paid", price: 20, currency: "USD", frequency: "monthly", state: "Paid", periodEnd: nil)
         let over = eval(Fx.snapshot(subscriptions: [sub]))                     // default limit $10

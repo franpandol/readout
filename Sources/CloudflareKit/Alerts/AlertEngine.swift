@@ -99,6 +99,20 @@ public enum AlertEngine {
                                  resolvedTitle: "Estimated spend back under the limit"))
             }
         }
+        if a.workersAI, let neurons = snapshot.usage("ai", "neurons", "today") {
+            let limit = Double(a.workersAIDailyLimit)
+            let used = "\(Format.compact(neurons)) of \(Format.compact(limit)) neurons"
+            if let percent = a.workersAIWarnPercent, neurons >= limit * percent / 100 {
+                out.append(Alert(key: "ai.neurons.warn", title: "Workers AI: \(used) used today",
+                                 body: String(format: "%.0f%% of the free daily allowance. It resets at 00:00 UTC.", neurons / limit * 100),
+                                 severity: .warning, resolvedTitle: "Workers AI usage reset"))
+            }
+            if neurons >= limit {
+                out.append(Alert(key: "ai.neurons.limit", title: "Workers AI daily limit reached (\(used))",
+                                 body: "On the Free plan further requests fail until 00:00 UTC; on Paid, usage above the allowance is billed.",
+                                 severity: .critical, resolvedTitle: "Workers AI allowance reset"))
+            }
+        }
         if a.staleData, let last = snapshot.lastSuccess,
            Staleness.isStale(lastSuccess: last.startedAt, now: now, maxAge: TimeInterval(settings.staleAfterMinutes * 60)) {
             out.append(Alert(key: "sync.stale", title: "Cloudflare data is stale",
