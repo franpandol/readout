@@ -77,9 +77,22 @@ public enum UsageAggregator {
     }
 
     /// Workers AI totals since 00:00 UTC (the free allowance resets then), as the `today` window.
-    public static func aiWindows(_ usage: [AIUsage]) -> [UsageValue] {
-        [UsageValue(source: "ai", metric: "neurons", window: "today", value: usage.reduce(0) { $0 + $1.neurons }),
-         UsageValue(source: "ai", metric: "requests", window: "today", value: Double(usage.reduce(0) { $0 + $1.requests }))]
+    public static func aiWindows(_ stats: AIStats) -> [UsageValue] {
+        func sum(_ f: (AIUsage) -> Double) -> Double { stats.models.reduce(0) { $0 + f($1) } }
+        func add(_ metric: String, _ value: Double) -> UsageValue { UsageValue(source: "ai", metric: metric, window: "today", value: value) }
+        return [add("neurons", sum(\.neurons)), add("requests", sum { Double($0.requests) }),
+                add("input_tokens", sum { Double($0.inputTokens) }), add("output_tokens", sum { Double($0.outputTokens) }),
+                add("inference_ms", sum { Double($0.inferenceMs) }),
+                add("errors", Double(stats.errors.reduce(0) { $0 + $1.requests }))]
+    }
+
+    /// One point per day for the last `days` days ending today, with zeros for days without usage.
+    public static func aiDailySeries(now: Date, _ daily: [AIDaily], days: Int = 14) -> [DailyPoint] {
+        let byDate = Dictionary(daily.map { ($0.date, $0.neurons) }, uniquingKeysWith: +)
+        return (0..<days).reversed().map { offset in
+            let date = GQLDate.day(utc.date(byAdding: .day, value: -offset, to: now)!)
+            return DailyPoint(date: date, source: "ai", metric: "neurons", value: byDate[date] ?? 0)
+        }
     }
 
     /// Per-day totals across zones for sparklines (last `days` days).
@@ -132,10 +145,39 @@ public struct AIAllowance: Sendable, Equatable {
         return next.timeIntervalSince(now)
     }
 
+    /// Burn rate and end-of-day outlook from the current and previous two hours (never before 00:00 UTC).
+    /// nil when there was no recent usage or the stored value predates today's reset.
+    public func projection(hourly: [AIHourly]) -> AIProjection? {
+        guard !isStale else { return nil }
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let parser = ISO8601DateFormatter()
+        let hourStart = utc.dateInterval(of: .hour, for: now)!.start
+        let windowStart = max(hourStart.addingTimeInterval(-2 * 3600), utc.startOfDay(for: now))
+        let recent = hourly.reduce(0.0) { sum, h in
+            guard let t = parser.date(from: h.hour), t >= windowStart, t <= now else { return sum }
+            return sum + h.neurons
+        }
+        guard recent > 0 else { return nil }
+        let elapsedHours = max(now.timeIntervalSince(windowStart) / 3600, 0.25)
+        let rate = recent / elapsedHours
+        let hoursToLimit: Double? = used >= limit ? 0 : (limit - used) / rate
+        return AIProjection(neuronsPerHour: rate, projectedAtReset: used + rate * untilReset / 3600,
+                            hoursToLimit: hoursToLimit,
+                            reachesLimitBeforeReset: (hoursToLimit ?? .infinity) * 3600 < untilReset || used >= limit)
+    }
+
     public var resetDescription: String {
         let minutes = Int(untilReset / 60)
         return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
+}
+
+public struct AIProjection: Sendable, Equatable {
+    public let neuronsPerHour: Double
+    public let projectedAtReset: Double
+    /// Hours until the allowance is used up at the current rate; 0 when it already is.
+    public let hoursToLimit: Double?
+    public let reachesLimitBeforeReset: Bool
 }
 
 /// Editable list prices used for the *estimate* (Cloudflare does not expose month-to-date cost for every account).
@@ -209,6 +251,9 @@ public enum Format {
         default: return String(format: "%.1fB", value / 1_000_000_000)
         }
     }
+
+    /// "llama-3.1-8b-instruct" from "@cf/meta/llama-3.1-8b-instruct".
+    public static func modelName(_ id: String) -> String { id.split(separator: "/").last.map(String.init) ?? id }
 
     public static func bytes(_ value: Int64) -> String {
         let f = ByteCountFormatter()

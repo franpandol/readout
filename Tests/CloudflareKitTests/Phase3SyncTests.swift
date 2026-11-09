@@ -24,7 +24,7 @@ import Foundation
             }
             if body.contains("aiInferenceAdaptiveGroups") {
                 if failAI { return .json(#"{"data":null,"errors":[{"message":"query too expensive"}]}"#) }
-                return gql(#"{"viewer":{"accounts":[{"aiInferenceAdaptiveGroups":[{"dimensions":{"modelId":"@cf/meta/llama-3.1-8b-instruct"},"sum":{"totalNeurons":6500.5},"count":40},{"dimensions":{"modelId":"@cf/baai/bge-base-en-v1.5"},"sum":{"totalNeurons":999.5},"count":10}]}]}}"#)
+                return gql(#"{"viewer":{"accounts":[{"models":[{"dimensions":{"modelId":"@cf/meta/llama-3.1-8b-instruct"},"sum":{"totalNeurons":6500.5,"totalInputTokens":120000,"totalOutputTokens":30000,"totalInferenceTimeMs":40000},"count":40},{"dimensions":{"modelId":"@cf/baai/bge-base-en-v1.5"},"sum":{"totalNeurons":999.5,"totalInputTokens":5000,"totalOutputTokens":0,"totalInferenceTimeMs":1000},"count":10}],"sources":[{"dimensions":{"requestSource":"binding"},"sum":{"totalNeurons":7000},"count":45},{"dimensions":{"requestSource":"rest"},"sum":{"totalNeurons":500},"count":5}],"tags":[{"dimensions":{"tag":""},"sum":{"totalNeurons":6000},"count":40},{"dimensions":{"tag":"blog"},"sum":{"totalNeurons":1500},"count":10}],"errors":[{"dimensions":{"errorCode":3040},"count":2}],"hourly":[{"dimensions":{"datetimeHour":"2026-11-08T10:00:00Z"},"sum":{"totalNeurons":5000}},{"dimensions":{"datetimeHour":"2026-11-08T11:00:00Z"},"sum":{"totalNeurons":2500}}],"daily":[{"dimensions":{"date":"2026-11-08"},"sum":{"totalNeurons":7500}},{"dimensions":{"date":"2026-11-06"},"sum":{"totalNeurons":3000}}]}]}}"#)
             }
             if failR2Usage && body.contains("r2") {
                 return .json(#"{"data":null,"errors":[{"message":"query too expensive"}]}"#)

@@ -173,29 +173,62 @@ extension CloudflareClient {
 
     private struct AIAccounts: Decodable, Sendable {
         struct Account: Decodable, Sendable {
-            struct Group: Decodable, Sendable {
-                struct Dim: Decodable, Sendable { let modelId: String? }
-                struct Sum: Decodable, Sendable { let totalNeurons: Double? }
-                let dimensions: Dim
-                let sum: Sum
+            struct Group<D: Decodable & Sendable, S: Decodable & Sendable>: Decodable, Sendable {
+                let dimensions: D
+                let sum: S?
                 let count: Int64?
             }
-            let aiInferenceAdaptiveGroups: [Group]
+            struct Model: Decodable, Sendable { let modelId: String? }
+            struct Source: Decodable, Sendable { let requestSource: String? }
+            struct Tag: Decodable, Sendable { let tag: String? }
+            struct ErrorDim: Decodable, Sendable { let errorCode: Int64? }
+            struct Hour: Decodable, Sendable { let datetimeHour: String }
+            struct Day: Decodable, Sendable { let date: String }
+            struct Neurons: Decodable, Sendable { let totalNeurons: Double? }
+            struct Totals: Decodable, Sendable {
+                let totalNeurons: Double?
+                let totalInputTokens: Double?
+                let totalOutputTokens: Double?
+                let totalInferenceTimeMs: Double?
+            }
+            let models: [Group<Model, Totals>]
+            let sources: [Group<Source, Neurons>]
+            let tags: [Group<Tag, Neurons>]
+            let errors: [Group<ErrorDim, Neurons>]
+            let hourly: [Group<Hour, Neurons>]
+            let daily: [Group<Day, Neurons>]
         }
         let accounts: [Account]
     }
 
-    /// Neurons and request counts per model between `from` and `to`.
-    public func workersAIUsage(accountID: String, from: Date, to: Date) async throws -> [AIUsage] {
+    /// Workers AI usage in a single request: per model, request source, tag and error code since `from`
+    /// (00:00 UTC today), hourly buckets for the burn rate, and daily neuron totals since `since`.
+    public func workersAIStats(accountID: String, since: Date, from: Date, to: Date) async throws -> AIStats {
+        let window = "filter:{datetime_geq:$from,datetime_leq:$to}"
         let query = """
-        query($t:String!,$from:Time!,$to:Time!){viewer{accounts(filter:{accountTag:$t}){\
-        aiInferenceAdaptiveGroups(limit:1000,filter:{datetime_geq:$from,datetime_leq:$to}){dimensions{modelId} \
-        sum{totalNeurons} count}}}}
+        query($t:String!,$since:Time!,$from:Time!,$to:Time!){viewer{accounts(filter:{accountTag:$t}){\
+        models:aiInferenceAdaptiveGroups(limit:1000,\(window)){dimensions{modelId} \
+        sum{totalNeurons totalInputTokens totalOutputTokens totalInferenceTimeMs} count} \
+        sources:aiInferenceAdaptiveGroups(limit:100,\(window)){dimensions{requestSource} sum{totalNeurons} count} \
+        tags:aiInferenceAdaptiveGroups(limit:100,\(window)){dimensions{tag} sum{totalNeurons} count} \
+        errors:aiInferenceAdaptiveGroups(limit:100,filter:{datetime_geq:$from,datetime_leq:$to,errorCode_gt:0}){dimensions{errorCode} count} \
+        hourly:aiInferenceAdaptiveGroups(limit:48,\(window)){dimensions{datetimeHour} sum{totalNeurons}} \
+        daily:aiInferenceAdaptiveGroups(limit:100,filter:{datetime_geq:$since,datetime_leq:$to}){dimensions{date} sum{totalNeurons}}}}}
         """
         let r: Viewer<AIAccounts> = try await graphql(query, variables: [
-            "t": .string(accountID), "from": .string(GQLDate.time(from)), "to": .string(GQLDate.time(to))])
-        return (r.viewer.accounts.first?.aiInferenceAdaptiveGroups ?? []).map {
-            AIUsage(model: $0.dimensions.modelId ?? "unknown", neurons: $0.sum.totalNeurons ?? 0, requests: $0.count ?? 0)
-        }
+            "t": .string(accountID), "since": .string(GQLDate.time(since)),
+            "from": .string(GQLDate.time(from)), "to": .string(GQLDate.time(to))])
+        guard let a = r.viewer.accounts.first else { return .empty }
+        return AIStats(
+            models: a.models.map {
+                AIUsage(model: $0.dimensions.modelId ?? "unknown", neurons: $0.sum?.totalNeurons ?? 0, requests: $0.count ?? 0,
+                        inputTokens: Int64($0.sum?.totalInputTokens ?? 0), outputTokens: Int64($0.sum?.totalOutputTokens ?? 0),
+                        inferenceMs: Int64($0.sum?.totalInferenceTimeMs ?? 0))
+            },
+            sources: a.sources.map { AIBreakdown(key: $0.dimensions.requestSource ?? "unknown", neurons: $0.sum?.totalNeurons ?? 0, requests: $0.count ?? 0) },
+            tags: a.tags.map { AIBreakdown(key: $0.dimensions.tag ?? "", neurons: $0.sum?.totalNeurons ?? 0, requests: $0.count ?? 0) },
+            errors: a.errors.map { AIBreakdown(key: String($0.dimensions.errorCode ?? 0), neurons: 0, requests: $0.count ?? 0) },
+            hourly: a.hourly.map { AIHourly(hour: $0.dimensions.datetimeHour, neurons: $0.sum?.totalNeurons ?? 0) },
+            daily: a.daily.map { AIDaily(date: $0.dimensions.date, neurons: $0.sum?.totalNeurons ?? 0) })
     }
 }

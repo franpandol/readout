@@ -37,6 +37,12 @@ public struct Snapshot: Sendable {
     public let r2Storage: [R2StorageRow]
     public let subscriptions: [SubscriptionRow]
     public let invoices: [InvoiceRow]
+    /// Workers AI, today (UTC): per model (most neurons first), by request source / tag / error code, and hourly.
+    public let aiModels: [AIUsage]
+    public let aiSources: [AIBreakdown]
+    public let aiTags: [AIBreakdown]
+    public let aiErrors: [AIBreakdown]
+    public let aiHourly: [AIHourly]
 
     public func usage(_ source: String, _ metric: String, _ window: String) -> Double? {
         usage.first { $0.source == source && $0.metric == metric && $0.window == window }?.value
@@ -63,7 +69,9 @@ public struct Snapshot: Sendable {
         pages: [PageRow] = [], tunnels: [TunnelRow] = [], r2Buckets: [R2Row] = [],
         d1Databases: [D1Row] = [], kvNamespaces: [KVRow] = [],
         usage: [UsageValue] = [], dailySeries: [DailyPoint] = [], r2Storage: [R2StorageRow] = [],
-        subscriptions: [SubscriptionRow] = [], invoices: [InvoiceRow] = []
+        subscriptions: [SubscriptionRow] = [], invoices: [InvoiceRow] = [],
+        aiModels: [AIUsage] = [], aiSources: [AIBreakdown] = [], aiTags: [AIBreakdown] = [],
+        aiErrors: [AIBreakdown] = [], aiHourly: [AIHourly] = []
     ) {
         self.account = account; self.zones = zones; self.workers = workers; self.sections = sections
         self.lastRun = lastRun; self.lastSuccess = lastSuccess
@@ -71,6 +79,8 @@ public struct Snapshot: Sendable {
         self.d1Databases = d1Databases; self.kvNamespaces = kvNamespaces
         self.usage = usage; self.dailySeries = dailySeries; self.r2Storage = r2Storage
         self.subscriptions = subscriptions; self.invoices = invoices
+        self.aiModels = aiModels; self.aiSources = aiSources; self.aiTags = aiTags
+        self.aiErrors = aiErrors; self.aiHourly = aiHourly
     }
 }
 
@@ -133,6 +143,20 @@ public struct SnapshotReader: Sendable {
             guard let id = r.text("id"), let t = r.text("occurred_at") else { return nil }
             return .init(id: id, occurredAt: t, amount: r.real("amount") ?? 0, currency: r.text("currency") ?? "USD", status: r.text("status") ?? "")
         }
+        let aiModels = try db.query("SELECT model,neurons,requests,input_tokens,output_tokens,inference_ms FROM ai_models ORDER BY neurons DESC, model").compactMap { r -> AIUsage? in
+            r.text("model").map {
+                AIUsage(model: $0, neurons: r.real("neurons") ?? 0, requests: r.int("requests") ?? 0, inputTokens: r.int("input_tokens") ?? 0,
+                        outputTokens: r.int("output_tokens") ?? 0, inferenceMs: r.int("inference_ms") ?? 0)
+            }
+        }
+        func breakdown(_ kind: String, order: String) throws -> [AIBreakdown] {
+            try db.query("SELECT key,neurons,requests FROM ai_breakdown WHERE kind = ? ORDER BY \(order), key", [.text(kind)]).compactMap { r in
+                r.text("key").map { AIBreakdown(key: $0, neurons: r.real("neurons") ?? 0, requests: r.int("requests") ?? 0) }
+            }
+        }
+        let aiHourly = try db.query("SELECT hour,neurons FROM ai_hourly ORDER BY hour").compactMap { r -> AIHourly? in
+            r.text("hour").map { AIHourly(hour: $0, neurons: r.real("neurons") ?? 0) }
+        }
         var sections: [String: Snapshot.Section] = [:]
         for r in try db.query("SELECT section,ok,error,updated_at FROM section_status") {
             if let s = r.text("section"), let ok = r.int("ok"), let t = r.real("updated_at") {
@@ -143,6 +167,9 @@ public struct SnapshotReader: Sendable {
         return Snapshot(account: account, zones: zones, workers: workers, sections: sections,
                         lastRun: try store.latest(), lastSuccess: try store.lastSuccess(),
                         pages: pages, tunnels: tunnels, r2Buckets: r2, d1Databases: d1, kvNamespaces: kv,
-                        usage: usage, dailySeries: daily, r2Storage: r2s, subscriptions: subs, invoices: invs)
+                        usage: usage, dailySeries: daily, r2Storage: r2s, subscriptions: subs, invoices: invs,
+                        aiModels: aiModels, aiSources: try breakdown("source", order: "neurons DESC"),
+                        aiTags: try breakdown("tag", order: "neurons DESC"), aiErrors: try breakdown("error", order: "requests DESC"),
+                        aiHourly: aiHourly)
     }
 }

@@ -120,9 +120,8 @@ struct SnapshotContent: View {
                     Text(String(format: "%.0f%%", allowance.fraction * 100)).monospacedDigit().foregroundStyle(tint)
                 }
                 .font(.callout)
-                if let requests = snapshot.usage("ai", "requests", "today"), requests > 0, !allowance.isStale {
-                    Text("\(Format.compact(requests)) requests").font(.caption).foregroundStyle(.secondary)
-                }
+                if !allowance.isStale { workersAIDetails(allowance) }
+                aiHistoryChart
                 if !status.ok, let error = status.error {
                     Text(error).font(.caption).foregroundStyle(.orange).lineLimit(3)
                 }
@@ -130,6 +129,92 @@ struct SnapshotContent: View {
             .accessibilityElement(children: .combine)
         }
     }
+
+    @ViewBuilder private func workersAIDetails(_ allowance: AIAllowance) -> some View {
+        if let p = allowance.projection(hourly: snapshot.aiHourly) {
+            if allowance.used >= allowance.limit {
+                Text("Over the allowance, \(Format.compact(p.neuronsPerHour)) neurons/h right now")
+                    .font(.caption).foregroundStyle(.red)
+            } else if p.reachesLimitBeforeReset, let hours = p.hoursToLimit {
+                Text("At this pace the limit is reached in ~\(hoursMinutes(hours))")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.red)
+            } else {
+                Text("\(Format.compact(p.neuronsPerHour))/h now · ~\(Format.compact(p.projectedAtReset)) by reset")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        let models = snapshot.aiModels.filter { $0.neurons > 0 }
+        if !models.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(models.prefix(3), id: \.model) { m in
+                    HStack(spacing: 6) {
+                        Text(Format.modelName(m.model)).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        if let ms = m.avgInferenceMs { Text(duration(ms)).foregroundStyle(.tertiary) }
+                        Text(Format.compact(m.neurons)).monospacedDigit()
+                        Text(String(format: "%.0f%%", m.neurons / max(allowance.used, 1) * 100))
+                            .monospacedDigit().foregroundStyle(.secondary).frame(width: 34, alignment: .trailing)
+                    }
+                }
+                if models.count > 3 {
+                    Text("+\(models.count - 3) more models").foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
+        }
+        let requests = snapshot.usage("ai", "requests", "today") ?? 0
+        if requests > 0 {
+            let tokensIn = snapshot.usage("ai", "input_tokens", "today") ?? 0
+            let tokensOut = snapshot.usage("ai", "output_tokens", "today") ?? 0
+            Text("\(Format.compact(requests)) requests"
+                 + (tokensIn + tokensOut > 0 ? " · \(Format.compact(tokensIn)) in / \(Format.compact(tokensOut)) out tokens" : ""))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if snapshot.aiSources.count > 1 {
+            Text("By source: " + snapshot.aiSources.map { "\($0.key) \(Format.compact($0.neurons))" }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        }
+        let tags = snapshot.aiTags.filter { !$0.key.isEmpty && $0.neurons > 0 }
+        if !tags.isEmpty {
+            Text("Tags: " + tags.prefix(4).map { "\($0.key) \(Format.compact($0.neurons))" }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        }
+        let failed = snapshot.aiErrors.reduce(0) { $0 + $1.requests }
+        if failed > 0 {
+            Text("\(failed) failed request\(failed == 1 ? "" : "s") (code "
+                 + snapshot.aiErrors.prefix(3).map { "\($0.key)×\($0.requests)" }.joined(separator: ", ") + ")")
+                .font(.caption).foregroundStyle(.orange).lineLimit(2)
+        }
+    }
+
+    @ViewBuilder private var aiHistoryChart: some View {
+        let points = snapshot.dailySeries.filter { $0.source == "ai" && $0.metric == "neurons" }
+        let limit = Double(settings.alerts.workersAIDailyLimit)
+        if points.contains(where: { $0.value > 0 }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Chart {
+                    ForEach(points, id: \.date) {
+                        BarMark(x: .value("Day", $0.date), y: .value("Neurons", $0.value))
+                            .foregroundStyle($0.value >= limit ? Color.red : Color.blue.opacity(0.7))
+                    }
+                    RuleMark(y: .value("Allowance", limit))
+                        .foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+                .chartXAxis(.hidden).chartYAxis(.hidden)
+                .frame(height: 36)
+                Text("Neurons per day, last 14 days (dashed = allowance)").font(.caption2).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Workers AI neurons per day over the last 14 days")
+        }
+    }
+
+    private func hoursMinutes(_ hours: Double) -> String {
+        let minutes = max(Int((hours * 60).rounded()), 1)
+        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+    }
+
+    private func duration(_ ms: Double) -> String { ms >= 1000 ? String(format: "%.1f s", ms / 1000) : String(format: "%.0f ms", ms) }
 
     // MARK: Traffic
 

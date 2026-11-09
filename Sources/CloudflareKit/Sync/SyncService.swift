@@ -81,8 +81,9 @@ public struct SyncService: Sendable {
                     ops: try await client.r2Operations(accountID: accountID, from: monthStart, to: started))
         }
         let todayStart = Self.utc.startOfDay(for: started)
-        async let aiUsage: Outcome<[AIUsage]> = capture(if: dueAI) {
-            try await client.workersAIUsage(accountID: accountID, from: todayStart, to: started)
+        let aiSince = Self.utc.date(byAdding: .day, value: -13, to: todayStart)!
+        async let aiUsage: Outcome<AIStats> = capture(if: dueAI) {
+            try await client.workersAIStats(accountID: accountID, since: aiSince, from: todayStart, to: started)
         }
         let (a, z, w, p, t, r, d, k) = await (account, zones, workers, pages, tunnels, r2, d1, kv)
         let (b, wu, ru, ai) = await (billing, workersUsage, r2Usage, aiUsage)
@@ -181,6 +182,25 @@ public struct SyncService: Sendable {
                 }
                 try write("workers_ai", ai, &failures, ts) { x in
                     try storeWindows(UsageAggregator.aiWindows(x), source: "ai", ts)
+                    try replace("ai_models", x.models.sorted { $0.neurons > $1.neurons }) { m in
+                        ("INSERT OR REPLACE INTO ai_models (model,neurons,requests,input_tokens,output_tokens,inference_ms,updated_at) VALUES (?,?,?,?,?,?,?)",
+                         [.text(m.model), .real(m.neurons), .int(m.requests), .int(m.inputTokens), .int(m.outputTokens), .int(m.inferenceMs), .real(ts)])
+                    }
+                    try db.execute("DELETE FROM ai_breakdown")
+                    for (kind, rows) in [("source", x.sources), ("tag", x.tags), ("error", x.errors)] {
+                        for r in rows {
+                            try db.execute("INSERT OR REPLACE INTO ai_breakdown (kind,key,neurons,requests,updated_at) VALUES (?,?,?,?,?)",
+                                           [.text(kind), .text(r.key), .real(r.neurons), .int(r.requests), .real(ts)])
+                        }
+                    }
+                    try replace("ai_hourly", x.hourly) { h in
+                        ("INSERT OR REPLACE INTO ai_hourly (hour,neurons,updated_at) VALUES (?,?,?)", [.text(h.hour), .real(h.neurons), .real(ts)])
+                    }
+                    try db.execute("DELETE FROM usage_daily WHERE source = 'ai'")
+                    for point in UsageAggregator.aiDailySeries(now: started, x.daily) {
+                        try db.execute("INSERT INTO usage_daily (date,source,metric,value) VALUES (?,?,?,?)",
+                                       [.text(point.date), .text(point.source), .text(point.metric), .real(point.value)])
+                    }
                 }
                 try write("r2_usage", ru, &failures, ts) { x in
                     let v = UsageAggregator.windows(now: started, dailyTraffic: [], hourlyTraffic: [],
