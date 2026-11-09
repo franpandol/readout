@@ -225,16 +225,25 @@ struct SnapshotContent: View {
                     Text("").gridColumnAlignment(.leading)
                     ForEach(["24h", "7d", "Month"], id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                 }
+                groupHeader("Zones (HTTP, all zones)")
                 usageRow("Requests") { Format.compact(snapshot.usage("http", "requests", $0) ?? 0) }
                 usageRow("Errors (5xx)") { Format.compact(snapshot.usage("http", "errors", $0) ?? 0) }
                 usageRow("Bandwidth") { Format.bytes(Int64(snapshot.usage("http", "bytes", $0) ?? 0)) }
                 if (snapshot.usage("workers", "requests", "mtd") ?? 0) > 0 || (snapshot.usage("workers", "requests", "24h") ?? 0) > 0 {
-                    usageRow("Worker requests") { Format.compact(snapshot.usage("workers", "requests", $0) ?? 0) }
-                    usageRow("Worker CPU") { "\(Format.compact(snapshot.usage("workers", "cpu_ms", $0) ?? 0)) ms" }
+                    groupHeader("Workers")
+                    usageRow("Requests") { Format.compact(snapshot.usage("workers", "requests", $0) ?? 0) }
+                    usageRow("CPU") { "\(Format.compact(snapshot.usage("workers", "cpu_ms", $0) ?? 0)) ms" }
                 }
             }
             .font(.callout)
             sparkline
+        }
+    }
+
+    private func groupHeader(_ title: String) -> some View {
+        GridRow {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .gridCellColumns(4).gridColumnAlignment(.leading)
         }
     }
 
@@ -248,13 +257,17 @@ struct SnapshotContent: View {
     @ViewBuilder private var sparkline: some View {
         let points = snapshot.dailySeries.filter { $0.metric == "requests" }
         if points.count > 1 {
-            Chart(points, id: \.date) {
-                AreaMark(x: .value("Day", $0.date), y: .value("Requests", $0.value)).foregroundStyle(.blue.opacity(0.2))
-                LineMark(x: .value("Day", $0.date), y: .value("Requests", $0.value)).foregroundStyle(.blue)
+            VStack(alignment: .leading, spacing: 2) {
+                Chart(points, id: \.date) {
+                    AreaMark(x: .value("Day", $0.date), y: .value("Requests", $0.value)).foregroundStyle(.blue.opacity(0.2))
+                    LineMark(x: .value("Day", $0.date), y: .value("Requests", $0.value)).foregroundStyle(.blue)
+                }
+                .chartXAxis(.hidden).chartYAxis(.hidden)
+                .frame(height: 34)
+                Text("Zone requests, last 14 days").font(.caption2).foregroundStyle(.secondary)
             }
-            .chartXAxis(.hidden).chartYAxis(.hidden)
-            .frame(height: 34)
-            .accessibilityLabel("Requests over the last 14 days")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Zone requests over the last 14 days")
         }
     }
 
