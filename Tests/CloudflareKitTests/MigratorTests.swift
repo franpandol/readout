@@ -25,3 +25,34 @@ import Foundation
         #expect(throws: MigrationError.self) { try Migrator.migrate(db) }
     }
 }
+
+@Suite struct SnapshotSchemaCheckTests {
+    @Test func readerReportsOutdatedSchemaInsteadOfFailingOnMissingTables() throws {
+        let db = try SQLiteDatabase(path: ":memory:")
+        for stmt in Migrator.migrations.prefix(4) {
+            for s in stmt.split(separator: ";") where !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                try db.execute(String(s))
+            }
+        }
+        try db.execute("PRAGMA user_version = 4")
+        do {
+            _ = try SnapshotReader(db: db).read()
+            Issue.record("expected schemaOutdated")
+        } catch let SnapshotError.schemaOutdated(found, required) {
+            #expect(found == 4)
+            #expect(required == Migrator.migrations.count)
+        }
+    }
+
+    @Test func readerReportsNewerSchema() throws {
+        let db = try SQLiteDatabase(path: ":memory:")
+        try db.execute("PRAGMA user_version = 999")
+        #expect(throws: SnapshotError.self) { try SnapshotReader(db: db).read() }
+    }
+
+    @Test func readerReadsCurrentSchema() throws {
+        let db = try SQLiteDatabase(path: ":memory:")
+        try Migrator.migrate(db)
+        #expect(throws: Never.self) { try SnapshotReader(db: db).read() }
+    }
+}

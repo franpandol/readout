@@ -97,15 +97,22 @@ final class AppState {
         lastSignature = signature
         let result = await Task.detached(priority: .utility) { () -> Result<Snapshot, Error> in
             Result {
-                let db = try SQLiteDatabase(path: url.path, readOnly: true)
-                return try SnapshotReader(db: db).read()
+                do {
+                    return try SnapshotReader(db: SQLiteDatabase(path: url.path, readOnly: true)).read()
+                } catch SnapshotError.schemaOutdated {
+                    // Database written by an older build (e.g. a stale cfsync): upgrade it, then retry once.
+                    try Migrator.migrate(SQLiteDatabase(path: url.path))
+                    return try SnapshotReader(db: SQLiteDatabase(path: url.path, readOnly: true)).read()
+                }
             }
         }.value
         switch result {
         case .success(let s): snapshot = s; loadError = nil
-        case .failure:
+        case .failure(let error):
             snapshot = nil
-            loadError = "No database yet. Run `cfsync sync` (see README)."
+            loadError = FileManager.default.fileExists(atPath: url.path)
+                ? "Couldn't read the database: \(error)"
+                : "No database yet. Run `cfsync sync` (see README)."
         }
     }
 

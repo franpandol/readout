@@ -84,12 +84,29 @@ public struct Snapshot: Sendable {
     }
 }
 
+public enum SnapshotError: Error, CustomStringConvertible, Sendable, Equatable {
+    /// The database predates the schema this build reads; `Migrator.migrate` can upgrade it.
+    case schemaOutdated(found: Int, required: Int)
+    /// The database was written by a newer build.
+    case schemaNewer(found: Int, supported: Int)
+
+    public var description: String {
+        switch self {
+        case .schemaOutdated(let f, let r): "Database schema v\(f) is older than v\(r). Run `cfsync migrate`."
+        case .schemaNewer(let f, let s): "Database schema v\(f) is newer than supported v\(s). Update the app."
+        }
+    }
+}
+
 /// What the menu bar app uses: a pure read of the local database.
 public struct SnapshotReader: Sendable {
     let db: SQLiteDatabase
     public init(db: SQLiteDatabase) { self.db = db }
 
     public func read() throws -> Snapshot {
+        let version = try db.userVersion(), required = Migrator.migrations.count
+        if version < required { throw SnapshotError.schemaOutdated(found: version, required: required) }
+        if version > required { throw SnapshotError.schemaNewer(found: version, supported: required) }
         let account = try db.query("SELECT id,name,type FROM account LIMIT 1").first.flatMap { r -> Snapshot.Account? in
             guard let id = r.text("id"), let name = r.text("name") else { return nil }
             return .init(id: id, name: name, type: r.text("type"))
