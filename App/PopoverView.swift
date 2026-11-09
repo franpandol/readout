@@ -166,12 +166,13 @@ struct SnapshotContent: View {
         if requests > 0 {
             let tokensIn = snapshot.usage("ai", "input_tokens", "today") ?? 0
             let tokensOut = snapshot.usage("ai", "output_tokens", "today") ?? 0
-            Text("\(Format.compact(requests)) requests"
+            Text("\(Format.compact(requests)) requests today"
                  + (tokensIn + tokensOut > 0 ? " · \(Format.compact(tokensIn)) in / \(Format.compact(tokensOut)) out tokens" : ""))
                 .font(.caption).foregroundStyle(.secondary)
         }
-        if snapshot.aiSources.count > 1 {
-            Text("By source: " + snapshot.aiSources.map { "\($0.key) \(Format.compact($0.neurons))" }.joined(separator: " · "))
+        let sources = snapshot.aiSources.filter { $0.neurons > 0 }
+        if sources.count > 1 {
+            Text("By source: " + sources.map { "\($0.key) \(Format.compact($0.neurons))" }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
         let tags = snapshot.aiTags.filter { !$0.key.isEmpty && $0.neurons > 0 }
@@ -179,11 +180,8 @@ struct SnapshotContent: View {
             Text("Tags: " + tags.prefix(4).map { "\($0.key) \(Format.compact($0.neurons))" }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
-        let failed = snapshot.aiErrors.reduce(0) { $0 + $1.requests }
-        if failed > 0 {
-            Text("\(failed) failed request\(failed == 1 ? "" : "s") (code "
-                 + snapshot.aiErrors.prefix(3).map { "\($0.key)×\($0.requests)" }.joined(separator: ", ") + ")")
-                .font(.caption).foregroundStyle(.orange).lineLimit(2)
+        if let summary = AIErrorText.summary(snapshot.aiErrors) {
+            Text(summary).font(.caption).foregroundStyle(.orange).lineLimit(3).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -202,11 +200,20 @@ struct SnapshotContent: View {
                 }
                 .chartXAxis(.hidden).chartYAxis(.hidden)
                 .frame(height: 36)
-                Text("Neurons per day, last 14 days (dashed = allowance)").font(.caption2).foregroundStyle(.secondary)
+                Text(aiHistoryCaption(points, limit: limit)).font(.caption2).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Workers AI neurons per day over the last 14 days")
         }
+    }
+
+    private func aiHistoryCaption(_ points: [DailyPoint], limit: Double) -> String {
+        var text = "Last 14 days · dashed = allowance"
+        if let peak = UsageAggregator.peakDay(points) {
+            text += " · peak \(Format.compact(peak.value)) on \(Format.shortDay(peak.date))"
+            if peak.value >= limit { text += " (over)" }
+        }
+        return text
     }
 
     private func duration(_ ms: Double) -> String { ms >= 1000 ? String(format: "%.1f s", ms / 1000) : String(format: "%.0f ms", ms) }

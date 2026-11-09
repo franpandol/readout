@@ -266,3 +266,36 @@ import Foundation
         }
     }
 }
+
+@Suite struct AIPresentationTests {
+    @Test func knownErrorCodeIsExplained() {
+        #expect(AIErrorText.describe(code: "4006") == "daily allowance used up")
+    }
+
+    @Test func unknownErrorCodeFallsBackToCode() {
+        #expect(AIErrorText.describe(code: "5018") == "error 5018")
+    }
+
+    @Test func failureSummaryListsCountsMostCommonFirst() {
+        let errs = [AIBreakdown(key: "5018", neurons: 0, requests: 1), AIBreakdown(key: "4006", neurons: 0, requests: 19)]
+        #expect(AIErrorText.summary(errs) == "20 failed: daily allowance used up ×19, error 5018 ×1")
+    }
+
+    @Test func noFailuresGivesNoSummary() {
+        #expect(AIErrorText.summary([]) == nil)
+    }
+
+    @Test func peakDayPicksHighestAndFormatsDate() {
+        let pts = [DailyPoint(date: "2026-11-07", source: "ai", metric: "neurons", value: 5),
+                   DailyPoint(date: "2026-11-08", source: "ai", metric: "neurons", value: 17_610),
+                   DailyPoint(date: "2026-11-09", source: "ai", metric: "neurons", value: 0)]
+        let peak = UsageAggregator.peakDay(pts)
+        #expect(peak?.date == "2026-11-08")
+        #expect(peak?.value == 17_610)
+        #expect(Format.shortDay("2026-11-08") == "Nov 8")
+    }
+
+    @Test func peakDayIsNilWhenAllZero() {
+        #expect(UsageAggregator.peakDay([DailyPoint(date: "2026-11-09", source: "ai", metric: "neurons", value: 0)]) == nil)
+    }
+}

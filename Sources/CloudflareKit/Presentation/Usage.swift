@@ -31,7 +31,28 @@ public enum R2ActionClass: Sendable {
     }
 }
 
+/// Human wording for Workers AI error codes shown in the popover.
+public enum AIErrorText {
+    public static func describe(code: String) -> String {
+        code == "4006" ? "daily allowance used up" : "error \(code)"
+    }
+
+    /// "20 failed: daily allowance used up ×19, error 5018 ×1", most frequent first; nil when nothing failed.
+    public static func summary(_ errors: [AIBreakdown], limit: Int = 3) -> String? {
+        let total = errors.reduce(0) { $0 + $1.requests }
+        guard total > 0 else { return nil }
+        let parts = errors.filter { $0.requests > 0 }.sorted { $0.requests > $1.requests }.prefix(limit)
+            .map { "\(describe(code: $0.key)) ×\($0.requests)" }
+        return "\(total) failed: " + parts.joined(separator: ", ")
+    }
+}
+
 public enum UsageAggregator {
+    /// The day with the most usage, or nil when every day is zero.
+    public static func peakDay(_ points: [DailyPoint]) -> DailyPoint? {
+        points.filter { $0.value > 0 }.max { $0.value < $1.value }
+    }
+
     private static var utc: Calendar {
         var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c
     }
@@ -266,6 +287,16 @@ public enum Format {
         f.countStyle = .decimal
         f.allowsNonnumericFormatting = false
         return f.string(fromByteCount: value)
+    }
+
+    /// "Nov 8" from a "yyyy-MM-dd" day string, or the input unchanged if it cannot be parsed.
+    public static func shortDay(_ day: String) -> String {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX"); parser.timeZone = TimeZone(identifier: "UTC"); parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: day) else { return day }
+        let f = DateFormatter()
+        f.locale = en; f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "MMM d"
+        return f.string(from: date)
     }
 
     /// "Nov 26" from an ISO-8601 timestamp (UTC), or nil if it cannot be parsed.
