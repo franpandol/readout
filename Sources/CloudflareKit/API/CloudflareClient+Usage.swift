@@ -168,4 +168,34 @@ extension CloudflareClient {
             R2OperationUsage(action: $0.dimensions.actionType, requests: $0.sum.requests)
         }
     }
+
+    // MARK: Workers AI
+
+    private struct AIAccounts: Decodable, Sendable {
+        struct Account: Decodable, Sendable {
+            struct Group: Decodable, Sendable {
+                struct Dim: Decodable, Sendable { let modelId: String? }
+                struct Sum: Decodable, Sendable { let totalNeurons: Double? }
+                let dimensions: Dim
+                let sum: Sum
+                let count: Int64?
+            }
+            let aiInferenceAdaptiveGroups: [Group]
+        }
+        let accounts: [Account]
+    }
+
+    /// Neurons and request counts per model between `from` and `to`.
+    public func workersAIUsage(accountID: String, from: Date, to: Date) async throws -> [AIUsage] {
+        let query = """
+        query($t:String!,$from:Time!,$to:Time!){viewer{accounts(filter:{accountTag:$t}){\
+        aiInferenceAdaptiveGroups(limit:1000,filter:{datetime_geq:$from,datetime_leq:$to}){dimensions{modelId} \
+        sum{totalNeurons} count}}}}
+        """
+        let r: Viewer<AIAccounts> = try await graphql(query, variables: [
+            "t": .string(accountID), "from": .string(GQLDate.time(from)), "to": .string(GQLDate.time(to))])
+        return (r.viewer.accounts.first?.aiInferenceAdaptiveGroups ?? []).map {
+            AIUsage(model: $0.dimensions.modelId ?? "unknown", neurons: $0.sum.totalNeurons ?? 0, requests: $0.count ?? 0)
+        }
+    }
 }

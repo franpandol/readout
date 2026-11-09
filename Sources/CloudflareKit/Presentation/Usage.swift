@@ -76,6 +76,12 @@ public enum UsageAggregator {
         return out
     }
 
+    /// Workers AI totals since 00:00 UTC (the free allowance resets then), as the `today` window.
+    public static func aiWindows(_ usage: [AIUsage]) -> [UsageValue] {
+        [UsageValue(source: "ai", metric: "neurons", window: "today", value: usage.reduce(0) { $0 + $1.neurons }),
+         UsageValue(source: "ai", metric: "requests", window: "today", value: Double(usage.reduce(0) { $0 + $1.requests }))]
+    }
+
     /// Per-day totals across zones for sparklines (last `days` days).
     public static func dailySeries(now: Date, dailyTraffic: [TrafficPoint], days: Int = 14) -> [DailyPoint] {
         let start = GQLDate.day(utc.date(byAdding: .day, value: -(days - 1), to: now)!)
@@ -91,6 +97,44 @@ public enum UsageAggregator {
                     DailyPoint(date: d, source: "http", metric: "errors", value: Double(v.e)),
                     DailyPoint(date: d, source: "http", metric: "bytes", value: Double(v.b))]
         }
+    }
+}
+
+/// Today's Workers AI usage against the free daily allowance (resets 00:00 UTC).
+public struct AIAllowance: Sendable, Equatable {
+    public enum Level: Sendable, Equatable { case ok, warning, exceeded }
+
+    public let used: Double
+    public let limit: Double
+    public let now: Date
+    /// True when the stored value was written before today's reset, so it no longer describes today.
+    public let isStale: Bool
+
+    public init(used: Double, limit: Double, updatedAt: Date, now: Date) {
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        self.isStale = updatedAt < utc.startOfDay(for: now)
+        self.used = isStale ? 0 : used
+        self.limit = limit
+        self.now = now
+    }
+
+    public var fraction: Double { limit > 0 ? used / limit : 0 }
+
+    public func level(warnPercent: Double?) -> Level {
+        if used >= limit { return .exceeded }
+        if let warnPercent, used >= limit * warnPercent / 100 { return .warning }
+        return .ok
+    }
+
+    public var untilReset: TimeInterval {
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let next = utc.date(byAdding: .day, value: 1, to: utc.startOfDay(for: now))!
+        return next.timeIntervalSince(now)
+    }
+
+    public var resetDescription: String {
+        let minutes = Int(untilReset / 60)
+        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
 }
 

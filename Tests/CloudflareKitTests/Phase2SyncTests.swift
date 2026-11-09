@@ -44,7 +44,7 @@ import Foundation
         #expect(snap.r2Buckets.map(\.name) == ["media"])
         #expect(snap.d1Databases.first?.fileSize == 2048)
         #expect(snap.kvNamespaces.map(\.title) == ["CACHE"])
-        #expect(snap.sections.keys.sorted() == ["account", "billing", "d1", "kv", "pages", "r2", "r2_usage", "traffic", "tunnels", "workers", "workers_usage", "zones"])
+        #expect(snap.sections.keys.sorted() == ["account", "billing", "d1", "kv", "pages", "r2", "r2_usage", "traffic", "tunnels", "workers", "workers_ai", "workers_usage", "zones"])
     }
 
     @Test func tunnelPermissionFailureIsIsolated() async throws {

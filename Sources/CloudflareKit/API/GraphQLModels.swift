@@ -57,6 +57,16 @@ public struct R2OperationUsage: Sendable, Equatable {
     public let requests: Int64
 }
 
+/// Workers AI usage for one model over a time window.
+public struct AIUsage: Sendable, Equatable {
+    public let model: String
+    public let neurons: Double
+    public let requests: Int64
+    public init(model: String, neurons: Double, requests: Int64) {
+        self.model = model; self.neurons = neurons; self.requests = requests
+    }
+}
+
 public struct Subscription: Codable, Sendable, Equatable {
     public struct RatePlan: Codable, Sendable, Equatable { public let publicName: String? }
     public let id: String

@@ -21,6 +21,7 @@ public enum AccountResolver {
 public struct SyncService: Sendable {
     public static let defaultThrottle: [String: TimeInterval] = [
         "traffic": 15 * 60, "workers_usage": 15 * 60, "r2_usage": 15 * 60, "billing": 6 * 3600,
+        "workers_ai": 5 * 60,   // short: the user watches this one near the daily limit
     ]
 
     let client: CloudflareClient
@@ -53,6 +54,7 @@ public struct SyncService: Sendable {
         let dueWorkers = force || !isFresh("workers_usage", at: started)
         let dueR2 = force || !isFresh("r2_usage", at: started)
         let dueTraffic = force || !isFresh("traffic", at: started)
+        let dueAI = force || !isFresh("workers_ai", at: started)
         let monthStart = Self.utc.date(from: Self.utc.dateComponents([.year, .month], from: started))!
         let weekAgo = Self.utc.date(byAdding: .day, value: -13, to: started)!
         let dayAgo = started.addingTimeInterval(-86_400)
@@ -78,8 +80,12 @@ public struct SyncService: Sendable {
             R2Usage(storage: try await client.r2Storage(accountID: accountID, from: started.addingTimeInterval(-172_800), to: started),
                     ops: try await client.r2Operations(accountID: accountID, from: monthStart, to: started))
         }
+        let todayStart = Self.utc.startOfDay(for: started)
+        async let aiUsage: Outcome<[AIUsage]> = capture(if: dueAI) {
+            try await client.workersAIUsage(accountID: accountID, from: todayStart, to: started)
+        }
         let (a, z, w, p, t, r, d, k) = await (account, zones, workers, pages, tunnels, r2, d1, kv)
-        let (b, wu, ru) = await (billing, workersUsage, r2Usage)
+        let (b, wu, ru, ai) = await (billing, workersUsage, r2Usage, aiUsage)
 
         // Traffic needs the zone list: take it from this run, or from the previous run if zones failed.
         let zoneIDs: [String]
@@ -172,6 +178,9 @@ public struct SyncService: Sendable {
                     let v = UsageAggregator.windows(now: started, dailyTraffic: [], hourlyTraffic: [],
                                                     workersDaily: x.daily, workers24h: x.last24h, r2Ops: [])
                     try storeWindows(v, source: "workers", ts)
+                }
+                try write("workers_ai", ai, &failures, ts) { x in
+                    try storeWindows(UsageAggregator.aiWindows(x), source: "ai", ts)
                 }
                 try write("r2_usage", ru, &failures, ts) { x in
                     let v = UsageAggregator.windows(now: started, dailyTraffic: [], hourlyTraffic: [],

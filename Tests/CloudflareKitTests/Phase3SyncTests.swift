@@ -8,7 +8,7 @@ import Foundation
     static func gql(_ data: String) -> StubResponse { .json(#"{"data":\#(data),"errors":null}"#) }
 
     /// Stub for GraphQL (routed on query text) and billing endpoints. nil = not ours.
-    static func extraRoute(_ req: URLRequest, failR2Usage: Bool = false, counter: Recorder<String>? = nil) -> StubResponse? {
+    static func extraRoute(_ req: URLRequest, failR2Usage: Bool = false, failAI: Bool = false, counter: Recorder<String>? = nil) -> StubResponse? {
         let path = req.url!.path
         if path.hasSuffix("/graphql") {
             let body = String(data: req.httpBody ?? Data(), encoding: .utf8) ?? ""
@@ -21,6 +21,10 @@ import Foundation
             }
             if body.contains("workersInvocationsAdaptive") {
                 return gql(#"{"viewer":{"accounts":[{"workersInvocationsAdaptive":[]}]}}"#)
+            }
+            if body.contains("aiInferenceAdaptiveGroups") {
+                if failAI { return .json(#"{"data":null,"errors":[{"message":"query too expensive"}]}"#) }
+                return gql(#"{"viewer":{"accounts":[{"aiInferenceAdaptiveGroups":[{"dimensions":{"modelId":"@cf/meta/llama-3.1-8b-instruct"},"sum":{"totalNeurons":6500.5},"count":40},{"dimensions":{"modelId":"@cf/baai/bge-base-en-v1.5"},"sum":{"totalNeurons":999.5},"count":10}]}]}}"#)
             }
             if failR2Usage && body.contains("r2") {
                 return .json(#"{"data":null,"errors":[{"message":"query too expensive"}]}"#)
@@ -88,7 +92,7 @@ import Foundation
         let afterFirst = calls.all.count
         #expect(afterFirst > 0)
 
-        clock.add(Self.now.addingTimeInterval(300))           // 5 min later: still fresh
+        clock.add(Self.now.addingTimeInterval(240))           // 4 min later: still fresh (Workers AI refreshes every 5)
         _ = await service.run(accountID: "acc1")
         #expect(calls.all.count == afterFirst, "no GraphQL/billing calls inside the throttle window")
 
