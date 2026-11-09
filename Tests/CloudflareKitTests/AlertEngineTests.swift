@@ -104,6 +104,37 @@ import Foundation
         #expect(eval(Fx.snapshot(aiNeurons: 5_000), settings: s).fresh.isEmpty)
     }
 
+    /// 1,000 neurons/h over the last two hours; at 12:00 UTC there are 12 h to the reset.
+    static let steady = [AIHourly(hour: "2026-11-08T10:00:00Z", neurons: 1_000), AIHourly(hour: "2026-11-08T11:00:00Z", neurons: 1_000)]
+
+    @Test func paceAlertFiresWhenTheLimitWillBeHitBeforeReset() {
+        let e = eval(Fx.snapshot(aiNeurons: 4_000, aiHourly: Self.steady))        // (10,000 - 4,000) / 1,000/h = 6 h < 12 h
+        let pace = e.fresh.first { $0.key == "ai.neurons.pace" }
+        #expect(pace?.severity == .warning)
+        #expect(pace?.title.contains("6h") == true)
+        #expect(e.fresh.count == 1, "below the 80% warning, so the pace alert is the only one")
+    }
+
+    @Test func paceAlertStaysQuietWhenThePaceIsSlowOrUsageIsLow() {
+        let slow = [AIHourly(hour: "2026-11-08T10:00:00Z", neurons: 100), AIHourly(hour: "2026-11-08T11:00:00Z", neurons: 100)]
+        #expect(eval(Fx.snapshot(aiNeurons: 4_000, aiHourly: slow)).fresh.isEmpty, "100/h will not reach the limit")
+        #expect(eval(Fx.snapshot(aiNeurons: 2_000, aiHourly: Self.steady)).fresh.isEmpty, "a short burst early in the day is ignored below 25%")
+        #expect(eval(Fx.snapshot(aiNeurons: 4_000)).fresh.isEmpty, "no hourly data, no projection")
+    }
+
+    @Test func paceAlertIsReplacedByTheLimitAlertOnceReached() {
+        let keys = Set(eval(Fx.snapshot(aiNeurons: 10_500, aiHourly: Self.steady)).fresh.map(\.key))
+        #expect(keys == ["ai.neurons.warn", "ai.neurons.limit"])
+    }
+
+    @Test func paceAlertCanBeSwitchedOffIndependently() {
+        var s = settings
+        s.alerts.workersAIPaceAlert = false
+        #expect(eval(Fx.snapshot(aiNeurons: 4_000, aiHourly: Self.steady), settings: s).fresh.isEmpty)
+        s.alerts.workersAIPaceAlert = true; s.alerts.workersAI = false
+        #expect(eval(Fx.snapshot(aiNeurons: 4_000, aiHourly: Self.steady), settings: s).fresh.isEmpty, "master toggle wins")
+    }
+
     @Test func spendLimitUsesTheEstimate() {
         let sub = Snapshot.SubscriptionRow(id: "s", name: "Workers Paid", price: 20, currency: "USD", frequency: "monthly", state: "Paid", periodEnd: nil)
         let over = eval(Fx.snapshot(subscriptions: [sub]))                     // default limit $10

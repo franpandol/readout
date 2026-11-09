@@ -136,7 +136,7 @@ struct SnapshotContent: View {
                 Text("Over the allowance, \(Format.compact(p.neuronsPerHour)) neurons/h right now")
                     .font(.caption).foregroundStyle(.red)
             } else if p.reachesLimitBeforeReset, let hours = p.hoursToLimit {
-                Text("At this pace the limit is reached in ~\(hoursMinutes(hours))")
+                Text("At this pace the limit is reached in ~\(AIAllowance.describe(hours: hours))")
                     .font(.caption.weight(.semibold)).foregroundStyle(.red)
             } else {
                 Text("\(Format.compact(p.neuronsPerHour))/h now · ~\(Format.compact(p.projectedAtReset)) by reset")
@@ -207,11 +207,6 @@ struct SnapshotContent: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Workers AI neurons per day over the last 14 days")
         }
-    }
-
-    private func hoursMinutes(_ hours: Double) -> String {
-        let minutes = max(Int((hours * 60).rounded()), 1)
-        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
 
     private func duration(_ ms: Double) -> String { ms >= 1000 ? String(format: "%.1f s", ms / 1000) : String(format: "%.0f ms", ms) }

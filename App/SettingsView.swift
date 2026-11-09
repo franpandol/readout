@@ -109,6 +109,7 @@ private struct AlertsTab: View {
                         Text("neurons (resets 00:00 UTC)")
                     }.font(.callout)
                     OptionalNumber(title: "  Warn at (% of allowance)", value: bind(state, \.alerts.workersAIWarnPercent), fallback: 80)
+                    Toggle("  Warn early when the pace will hit the limit", isOn: bind(state, \.alerts.workersAIPaceAlert))
                 }
                 OptionalNumber(title: "Estimated month spend above ($)", value: bind(state, \.alerts.monthlySpendLimit), fallback: 10)
             }

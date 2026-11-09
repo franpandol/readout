@@ -31,7 +31,8 @@ Requires macOS 14+, Xcode 16+ (Swift 6).
   request and spend limits, and stale data; settings window; launch at login. Done.
 - Workers AI: neurons used today (UTC) against the free 10,000/day allowance, as a meter at the top of the popover
   with a reset countdown. Alerts at a configurable percentage (default 80%) and when the limit is reached; the
-  allowance and threshold are editable in Settings → Alerts. Synced every 5 minutes.
+  allowance and threshold are editable in Settings → Alerts. A third alert warns early when the current burn rate
+  will use the whole allowance before the reset (only once a quarter of it is used). Synced every 5 minutes.
   Below the meter: burn rate with a projection ("limit reached in ~2h 10m" or "~5.2K by reset"), the top three
   models with average latency, requests and tokens, the split by request source and tag, failed requests by error
   code, and a 14-day neurons-per-day chart with the allowance marked. All of it comes from one GraphQL request.

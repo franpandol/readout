@@ -46,13 +46,15 @@ public struct AlertSettings: Codable, Sendable, Equatable {
     public var workersAIDailyLimit = 10_000
     /// Warn at this percentage of the daily limit. nil = off (the alert at 100% stays on).
     public var workersAIWarnPercent: Double? = 80
+    /// Warn early when the current pace will use the whole allowance before the reset.
+    public var workersAIPaceAlert = true
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case enabled, tunnelDown, pagesFailure, errorRate, errorRatePercent, errorRateMinRequests
         case requestsPer24hLimit, monthlySpendLimit, staleData, notifyOnRecovery
-        case workersAI, workersAIDailyLimit, workersAIWarnPercent
+        case workersAI, workersAIDailyLimit, workersAIWarnPercent, workersAIPaceAlert
     }
 
     public init(from decoder: Decoder) throws {
@@ -71,6 +73,7 @@ public struct AlertSettings: Codable, Sendable, Equatable {
         notifyOnRecovery = try c.decodeIfPresent(Bool.self, forKey: .notifyOnRecovery) ?? d.notifyOnRecovery
         workersAI = try c.decodeIfPresent(Bool.self, forKey: .workersAI) ?? d.workersAI
         workersAIDailyLimit = try c.decodeIfPresent(Int.self, forKey: .workersAIDailyLimit) ?? d.workersAIDailyLimit
+        workersAIPaceAlert = try c.decodeIfPresent(Bool.self, forKey: .workersAIPaceAlert) ?? d.workersAIPaceAlert
         workersAIWarnPercent = c.contains(.workersAIWarnPercent) ? try c.decodeIfPresent(Double.self, forKey: .workersAIWarnPercent) : d.workersAIWarnPercent
     }
 
@@ -89,6 +92,7 @@ public struct AlertSettings: Codable, Sendable, Equatable {
         try c.encode(workersAI, forKey: .workersAI)
         try c.encode(workersAIDailyLimit, forKey: .workersAIDailyLimit)
         try c.encode(workersAIWarnPercent, forKey: .workersAIWarnPercent)   // writes null when off
+        try c.encode(workersAIPaceAlert, forKey: .workersAIPaceAlert)
     }
 }
 

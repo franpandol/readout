@@ -166,6 +166,12 @@ public struct AIAllowance: Sendable, Equatable {
                             reachesLimitBeforeReset: (hoursToLimit ?? .infinity) * 3600 < untilReset || used >= limit)
     }
 
+    /// "6h 0m" / "19m" for a duration in hours (at least one minute).
+    public static func describe(hours: Double) -> String {
+        let minutes = max(Int((hours * 60).rounded()), 1)
+        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+    }
+
     public var resetDescription: String {
         let minutes = Int(untilReset / 60)
         return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"

@@ -13,16 +13,17 @@ enum Fx {
         tunnels: [Snapshot.TunnelRow] = [], pages: [Snapshot.PageRow] = [],
         requests24h: Double = 1000, errors24h: Double = 0,
         subscriptions: [Snapshot.SubscriptionRow] = [], lastSuccessAge: TimeInterval? = 60,
-        aiNeurons: Double? = nil
+        aiNeurons: Double? = nil, aiHourly: [AIHourly] = []
     ) -> Snapshot {
         let last = lastSuccessAge.map { run(age: $0) }
         let ai = aiNeurons.map { [UsageValue(source: "ai", metric: "neurons", window: "today", value: $0)] } ?? []
         return Snapshot(
-            account: nil, zones: [], workers: [], sections: [:], lastRun: last, lastSuccess: last,
+            account: nil, zones: [], workers: [],
+            sections: aiNeurons == nil ? [:] : ["workers_ai": .init(ok: true, error: nil, updatedAt: now)], lastRun: last, lastSuccess: last,
             pages: pages, tunnels: tunnels,
             usage: [UsageValue(source: "http", metric: "requests", window: "24h", value: requests24h),
                     UsageValue(source: "http", metric: "errors", window: "24h", value: errors24h)] + ai,
-            subscriptions: subscriptions)
+            subscriptions: subscriptions, aiHourly: aiHourly)
     }
 
     static func tunnel(_ name: String, _ status: String) -> Snapshot.TunnelRow { .init(id: "id-\(name)", name: name, status: status) }

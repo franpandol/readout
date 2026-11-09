@@ -107,6 +107,16 @@ public enum AlertEngine {
                                  body: String(format: "%.0f%% of the free daily allowance. It resets at 00:00 UTC.", neurons / limit * 100),
                                  severity: .warning, resolvedTitle: "Workers AI usage reset"))
             }
+            // Early warning from the burn rate. Ignored for a short burst early in the day (< 25% used)
+            // and once the limit is reached, where the alert below takes over.
+            if a.workersAIPaceAlert, neurons < limit, neurons >= limit * 0.25,
+               let status = snapshot.sections["workers_ai"],
+               let p = AIAllowance(used: neurons, limit: limit, updatedAt: status.updatedAt, now: now).projection(hourly: snapshot.aiHourly),
+               p.reachesLimitBeforeReset, let hours = p.hoursToLimit {
+                out.append(Alert(key: "ai.neurons.pace", title: "Workers AI on pace to hit its limit in ~\(AIAllowance.describe(hours: hours))",
+                                 body: "\(used) used so far, currently \(Format.compact(p.neuronsPerHour)) neurons/h. The allowance resets at 00:00 UTC.",
+                                 severity: .warning, resolvedTitle: "Workers AI pace is back under the limit"))
+            }
             if neurons >= limit {
                 out.append(Alert(key: "ai.neurons.limit", title: "Workers AI daily limit reached (\(used))",
                                  body: "On the Free plan further requests fail until 00:00 UTC; on Paid, usage above the allowance is billed.",

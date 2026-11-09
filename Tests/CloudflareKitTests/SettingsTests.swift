@@ -39,7 +39,7 @@ import Foundation
 
     @Test func workersAIDefaultsAreTenThousandNeuronsWarningAtEightyPercent() {
         let a = AppSettings().alerts
-        #expect(a.workersAI && a.workersAIDailyLimit == 10_000 && a.workersAIWarnPercent == 80)
+        #expect(a.workersAI && a.workersAIDailyLimit == 10_000 && a.workersAIWarnPercent == 80 && a.workersAIPaceAlert)
     }
 
     @Test func workersAIAlertValuesAreClamped() {
@@ -64,6 +64,15 @@ import Foundation
         var s = AppSettings(); s.visibleSections.remove(.workersAI)
         p.save(s)
         #expect(!p.load().shows(.workersAI))
+    }
+
+    @Test func disabledPaceAlertStaysDisabledAfterReload() {
+        let p = SettingsPersistence(defaults: defaults())
+        var s = AppSettings(); s.alerts.workersAIPaceAlert = false
+        p.save(s)
+        #expect(p.load().alerts.workersAIPaceAlert == false)
+        let old = try? JSONDecoder().decode(AppSettings.self, from: Data(#"{"alerts":{"workersAI":true}}"#.utf8))
+        #expect(old?.alerts.workersAIPaceAlert == true, "absent key takes the default")
     }
 
     @Test func disabledWarningStaysDisabledAfterReload() {
