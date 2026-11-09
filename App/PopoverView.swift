@@ -15,7 +15,7 @@ struct PopoverView: View {
                 Text(error).font(.callout).foregroundStyle(Theme.muted)
             } else if let snap = state.snapshot {
                 ScrollView { SnapshotContent(snapshot: snap, settings: state.settings).frame(maxWidth: .infinity, alignment: .leading) }
-                    .frame(maxHeight: 420)
+                    .frame(maxHeight: 520)
             }
             Divider()
             HStack {
@@ -27,7 +27,7 @@ struct PopoverView: View {
             }
         }
         .padding(14)
-        .frame(width: 440)
+        .frame(width: 780)
     }
 
     private var header: some View {
@@ -57,43 +57,52 @@ struct SnapshotContent: View {
     let settings: AppSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if settings.shows(.workersAI) { workersAISection }
-            if settings.shows(.zones) { section("Zones", count: snapshot.zones.count, key: "zones") {
-                ForEach(snapshot.zones, id: \.id) { zone in
-                    row(dot: zone.status == "active" && !zone.paused ? .green : .orange, zone.name, zone.plan)
-                }
-            } }
-            if settings.shows(.workers) { section("Workers", count: snapshot.workers.count, key: "workers") {
-                if snapshot.workers.isEmpty { empty("None deployed") }
-                ForEach(snapshot.workers, id: \.name) { row(dot: .green, $0.name, nil) }
-            } }
-            if settings.shows(.pages) { section("Pages", count: snapshot.pages.count, key: "pages") {
-                if snapshot.pages.isEmpty { empty("No projects") }
-                ForEach(snapshot.pages, id: \.name) { p in
-                    row(dot: deploymentColor(p.deploymentStatus), p.name, p.deploymentStatus ?? "no deployments")
-                }
-            } }
-            if settings.shows(.tunnels) { section("Tunnels", count: snapshot.tunnels.count, key: "tunnels") {
-                if snapshot.tunnels.isEmpty { empty("No tunnels") }
-                ForEach(snapshot.tunnels, id: \.id) { row(dot: tunnelColor($0.status), $0.name, $0.status) }
-            } }
-            if settings.shows(.traffic) { trafficSection }
-            if settings.shows(.storage) { section("Storage", count: nil, key: "r2") {
-                row(dot: nil, "R2 buckets", "\(snapshot.r2BucketCount)")
-                ForEach(snapshot.r2Storage, id: \.bucket) { b in
-                    row(dot: nil, "  " + b.bucket, "\(Format.bytes(b.payloadBytes + b.metadataBytes)) · \(Format.compact(Double(b.objectCount))) obj")
-                        .font(.callout)
-                }
-                row(dot: nil, "D1 databases", "\(snapshot.d1Databases.count)")
-                ForEach(snapshot.d1Databases, id: \.id) { db in
-                    row(dot: nil, "  " + db.name, db.fileSize.map { Format.bytes($0) })
-                        .font(.callout)
-                }
-                row(dot: nil, "KV namespaces", "\(snapshot.kvNamespaces.count)")
-            } }
-            if settings.shows(.billing) { billingSection }
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                if settings.shows(.workersAI) { workersAISection }
+                if settings.shows(.traffic) { trafficSection }
+                if settings.shows(.billing) { billingSection }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            Divider()
+            VStack(alignment: .leading, spacing: 12) { inventorySections }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+    }
+
+    @ViewBuilder private var inventorySections: some View {
+        if settings.shows(.zones) { section("Zones", count: snapshot.zones.count, key: "zones") {
+            ForEach(snapshot.zones, id: \.id) { zone in
+                row(dot: zone.status == "active" && !zone.paused ? .green : .orange, zone.name, zone.plan)
+            }
+        } }
+        if settings.shows(.workers) { section("Workers", count: snapshot.workers.count, key: "workers") {
+            if snapshot.workers.isEmpty { empty("None deployed") }
+            ForEach(snapshot.workers, id: \.name) { row(dot: .green, $0.name, nil) }
+        } }
+        if settings.shows(.pages) { section("Pages", count: snapshot.pages.count, key: "pages") {
+            if snapshot.pages.isEmpty { empty("No projects") }
+            ForEach(snapshot.pages, id: \.name) { p in
+                row(dot: deploymentColor(p.deploymentStatus), p.name, p.deploymentStatus ?? "no deployments")
+            }
+        } }
+        if settings.shows(.tunnels) { section("Tunnels", count: snapshot.tunnels.count, key: "tunnels") {
+            if snapshot.tunnels.isEmpty { empty("No tunnels") }
+            ForEach(snapshot.tunnels, id: \.id) { row(dot: tunnelColor($0.status), $0.name, $0.status) }
+        } }
+        if settings.shows(.storage) { section("Storage", count: nil, key: "r2") {
+            row(dot: nil, "R2 buckets", "\(snapshot.r2BucketCount)")
+            ForEach(snapshot.r2Storage, id: \.bucket) { b in
+                row(dot: nil, "  " + b.bucket, "\(Format.bytes(b.payloadBytes + b.metadataBytes)) · \(Format.compact(Double(b.objectCount))) obj")
+                    .font(.callout)
+            }
+            row(dot: nil, "D1 databases", "\(snapshot.d1Databases.count)")
+            ForEach(snapshot.d1Databases, id: \.id) { db in
+                row(dot: nil, "  " + db.name, db.fileSize.map { Format.bytes($0) })
+                    .font(.callout)
+            }
+            row(dot: nil, "KV namespaces", "\(snapshot.kvNamespaces.count)")
+        } }
     }
 
     // MARK: Workers AI
