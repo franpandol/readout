@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum AlertSeverity: Int, Codable, Sendable, Comparable {
     case critical = 0, warning = 1, info = 2
@@ -170,6 +171,13 @@ public actor AlertCoordinator {
         guard let snapshot, snapshot.lastSuccess != nil else { return }
         let result = AlertEngine.evaluate(snapshot: snapshot, settings: settings, active: persistence.load(), now: now)
         persistence.save(result.active)
-        for alert in result.fresh + result.recovered { await notifier.post(alert) }
+        for alert in result.fresh {
+            Log.alerts.info("alert raised: \(alert.key, privacy: .public) — \(alert.body, privacy: .private)")
+            await notifier.post(alert)
+        }
+        for alert in result.recovered {
+            Log.alerts.info("alert cleared: \(alert.key, privacy: .public)")
+            await notifier.post(alert)
+        }
     }
 }

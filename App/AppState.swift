@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Observation
 import UserNotifications
 import CloudflareKit
@@ -66,6 +67,7 @@ final class AppState {
             loginItemError = nil
         } catch {
             loginItemError = error.localizedDescription
+            Log.app.error("launch at login \(on ? "enable" : "disable", privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         }
         loginItemState = loginItem.state
     }
@@ -101,18 +103,24 @@ final class AppState {
                     return try SnapshotReader(db: SQLiteDatabase(path: url.path, readOnly: true)).read()
                 } catch SnapshotError.schemaOutdated {
                     // Database written by an older build (e.g. a stale cfsync): upgrade it, then retry once.
+                    Log.app.notice("database schema outdated; migrating from the app")
                     try Migrator.migrate(SQLiteDatabase(path: url.path))
                     return try SnapshotReader(db: SQLiteDatabase(path: url.path, readOnly: true)).read()
                 }
             }
         }.value
+        let previousError = loadError
         switch result {
-        case .success(let s): snapshot = s; loadError = nil
+        case .success(let s):
+            snapshot = s; loadError = nil
+            if previousError != nil { Log.app.notice("database readable again") }
         case .failure(let error):
             snapshot = nil
             loadError = FileManager.default.fileExists(atPath: url.path)
                 ? "Couldn't read the database: \(error)"
-                : "No database yet. Run `cfsync sync` (see README)."
+                : "No database yet. Run `make install-agent` (see README)."
+            // Log on change only: reload runs every few seconds.
+            if loadError != previousError { Log.app.error("\(self.loadError ?? "", privacy: .public)") }
         }
     }
 

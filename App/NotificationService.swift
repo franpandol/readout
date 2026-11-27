@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UserNotifications
 import CloudflareKit
 
@@ -13,7 +14,14 @@ final class NotificationService: NSObject, Notifier, UNUserNotificationCenterDel
 
     @discardableResult
     func requestAuthorization() async -> Bool {
-        (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        do {
+            let granted = try await center.requestAuthorization(options: [.alert, .sound])
+            Log.alerts.info("notification authorization granted: \(granted, privacy: .public)")
+            return granted
+        } catch {
+            Log.alerts.error("notification authorization failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
     }
 
     func authorizationStatus() async -> UNAuthorizationStatus {
@@ -28,7 +36,11 @@ final class NotificationService: NSObject, Notifier, UNUserNotificationCenterDel
         if alert.severity != .info { content.sound = .default }
         // Same key replaces an earlier notification for the same problem.
         let request = UNNotificationRequest(identifier: alert.key, content: content, trigger: nil)
-        try? await center.add(request)
+        do {
+            try await center.add(request)
+        } catch {
+            Log.alerts.error("could not post notification \(alert.key, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     // Accessory apps are always "foreground": still show banners.

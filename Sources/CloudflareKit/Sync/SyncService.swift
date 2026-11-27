@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct SyncSummary: Sendable {
     public let failures: [String: String]
@@ -59,6 +60,9 @@ public struct SyncService: Sendable {
         let weekAgo = Self.utc.date(byAdding: .day, value: -13, to: started)!
         let dayAgo = started.addingTimeInterval(-86_400)
         let since = min(monthStart, weekAgo)
+        let due = [("billing", dueBilling), ("workers_usage", dueWorkers), ("r2_usage", dueR2),
+                   ("traffic", dueTraffic), ("workers_ai", dueAI)].filter(\.1).map(\.0)
+        Log.sync.info("sync started (force: \(force, privacy: .public)); throttled sections due: \(due.joined(separator: ","), privacy: .public)")
 
         async let account = capture { try await client.account(id: accountID) }
         async let zones = capture { try await client.zones(accountID: accountID) }
@@ -218,7 +222,13 @@ public struct SyncService: Sendable {
 
         let error = failures.isEmpty ? nil
             : failures.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: " | ")
-        try? SyncRunStore(db: db).record(startedAt: started, finishedAt: now(), error: error)
+        let finished = now()
+        try? SyncRunStore(db: db).record(startedAt: started, finishedAt: finished, error: error)
+        for (section, message) in failures.sorted(by: { $0.key < $1.key }) {
+            Log.sync.error("section \(section, privacy: .public) failed: \(message, privacy: .public)")
+        }
+        let seconds = finished.timeIntervalSince(started)
+        Log.sync.notice("sync finished in \(seconds, format: .fixed(precision: 2), privacy: .public)s with \(failures.count, privacy: .public) failed section(s)")
         return SyncSummary(failures: failures)
     }
 

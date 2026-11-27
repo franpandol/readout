@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Read-only Cloudflare client. REST calls are GET only; the single non-GET request is a POST of a
 /// GraphQL *query* to /graphql (mutations are refused before anything is sent).
@@ -185,26 +186,36 @@ public actor CloudflareClient {
             } catch let error as APIError {
                 throw error
             } catch let error as URLError {
+                Log.api.error("\(request.httpMethod ?? "GET", privacy: .public) \(shown, privacy: .public): network error \(error.code.rawValue, privacy: .public)")
                 throw APIError.transport(error.localizedDescription)
             }
+            Log.api.debug("\(request.httpMethod ?? "GET", privacy: .public) \(shown, privacy: .public) → \(http.statusCode, privacy: .public)")
 
             switch http.statusCode {
             case 200..<300:
                 return data
             case 429:
                 let wait = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? Double(1 << attempt)
-                guard attempt < maxRetries else { throw APIError.rateLimited(retryAfter: wait) }
+                guard attempt < maxRetries else { throw logged(APIError.rateLimited(retryAfter: wait)) }
+                Log.api.notice("\(shown, privacy: .public): rate limited, retrying in \(wait, privacy: .public)s (attempt \(attempt + 1, privacy: .public))")
                 try await sleep(wait)
             case 500..<600:
-                guard attempt < maxRetries else { throw APIError.server(status: http.statusCode) }
+                guard attempt < maxRetries else { throw logged(APIError.server(status: http.statusCode)) }
+                Log.api.notice("\(shown, privacy: .public): HTTP \(http.statusCode, privacy: .public), retrying (attempt \(attempt + 1, privacy: .public))")
                 try await sleep(Double(1 << attempt))
-            case 401: throw APIError.unauthorized(messages: Self.messages(data))
-            case 403: throw APIError.forbidden(path: shown, messages: Self.messages(data))
-            case 404: throw APIError.notFound(path: shown)
-            default: throw APIError.api(path: shown, messages: Self.messages(data))
+            case 401: throw logged(APIError.unauthorized(messages: Self.messages(data)))
+            case 403: throw logged(APIError.forbidden(path: shown, messages: Self.messages(data)))
+            case 404: throw logged(APIError.notFound(path: shown))
+            default: throw logged(APIError.api(path: shown, messages: Self.messages(data)))
             }
             attempt += 1
         }
+    }
+
+    /// APIError descriptions carry only redacted paths and Cloudflare's own messages, so they are public.
+    private func logged(_ error: APIError) -> APIError {
+        Log.api.error("\(error.description, privacy: .public)")
+        return error
     }
 
     private static func messages(_ data: Data) -> [String] {
@@ -213,10 +224,12 @@ public actor CloudflareClient {
         return decoded?.errors?.map(\.message) ?? []
     }
 
-    /// Replaces the account id path segment so identifiers never reach logs or the database.
+    /// Replaces account and zone id path segments so identifiers never reach logs or the database.
     static func redact(_ path: String) -> String {
         var parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        for i in parts.indices.dropFirst() where parts[i - 1] == "accounts" { parts[i] = "{id}" }
+        for i in parts.indices.dropFirst() where ["accounts", "zones"].contains(parts[i - 1]) && !parts[i].isEmpty {
+            parts[i] = "{id}"
+        }
         return parts.joined(separator: "/")
     }
 }

@@ -16,6 +16,13 @@ import Foundation
         #expect(req.url?.path.hasSuffix("/client/v4/accounts/abc123") == true)
     }
 
+    @Test func redactMasksAccountAndZoneIDs() {
+        #expect(CloudflareClient.redact("/accounts/abc123/workers/scripts") == "/accounts/{id}/workers/scripts")
+        #expect(CloudflareClient.redact("/zones/z9f8e7/settings") == "/zones/{id}/settings")
+        #expect(CloudflareClient.redact("/zones") == "/zones")
+        #expect(CloudflareClient.redact("/user/tokens/verify") == "/user/tokens/verify")
+    }
+
     @Test func verifyTokenDecodesStatus() async throws {
         let client = makeStubbedClient { _ in .json(#"{"success":true,"errors":[],"result":{"id":"t1","status":"active"}}"#) }
         let status = try await client.verifyToken(accountID: "abc123")
