@@ -1,6 +1,8 @@
 BIN_DIR := $(HOME)/.local/bin
 
-.PHONY: build test coverage install-cfsync clean
+.PHONY: build test coverage install-cfsync install-agent uninstall-agent logs logs-recent icon clean
+
+LOG_PREDICATE := subsystem == "com.fpandol.cloudflare-status-bar"
 
 build:
 	swift build -c release
@@ -13,12 +15,32 @@ coverage:
 	xcrun llvm-cov report .build/debug/CloudflareStatusBarPackageTests.xctest/Contents/MacOS/CloudflareStatusBarPackageTests \
 		-instr-profile=.build/debug/codecov/default.profdata -ignore-filename-regex='Tests|\.build'
 
-# Build cfsync and copy it to ~/.local/bin (the path used by the cron job).
+# Build cfsync and install it to ~/.local/bin (the path the launchd agent runs).
+# `install` writes a new file and renames it: overwriting a running signed binary in place with
+# `cp` can get the next launch killed by the kernel's cached code signature.
 install-cfsync: build
 	mkdir -p $(BIN_DIR)
-	cp .build/release/cfsync $(BIN_DIR)/cfsync
+	install -m 755 .build/release/cfsync $(BIN_DIR)/cfsync
 	$(BIN_DIR)/cfsync migrate
 	@echo "✓ cfsync installed at $(BIN_DIR)/cfsync"
+
+# Run `cfsync sync` every 5 minutes via launchd (re-run after upgrading cfsync).
+install-agent: install-cfsync
+	$(BIN_DIR)/cfsync agent install
+
+uninstall-agent:
+	$(BIN_DIR)/cfsync agent uninstall
+
+# Unified log for cfsync and the app (ids show as <private>; the token is never logged).
+logs:
+	log stream --predicate '$(LOG_PREDICATE)' --level debug
+
+logs-recent:
+	log show --last 1h --info --predicate '$(LOG_PREDICATE)'
+
+# Regenerate the app icon PNGs (committed; not needed for a normal build).
+icon:
+	swift scripts/make-icon.swift App/Assets.xcassets/AppIcon.appiconset
 
 clean:
 	swift package clean

@@ -8,7 +8,8 @@ A macOS menu bar app that shows the state of a Cloudflare account at a glance.
 Cloudflare API ──► cfsync (cron) ──► SQLite DB ◄── menu bar app (read-only)
 ```
 
-- **`cfsync`** (Swift CLI): read-only collector. Run from cron. Reads the API token from `~/.config/cfsync/.env` (chmod 600).
+- **`cfsync`** (Swift CLI): read-only collector, run every 5 minutes by a per-user launchd agent. Reads the API
+  token from `~/.config/cfsync/.env` (chmod 600).
 - **SQLite database** (WAL): `~/Library/Application Support/CloudflareStatusBar/cloudflare.sqlite`
   (override with `CFSYNC_DB`).
 - **Menu bar app** : reads the DB only. No token, no network.
@@ -17,7 +18,22 @@ Cloudflare API ──► cfsync (cron) ──► SQLite DB ◄── menu bar ap
 ## Development
 
     make test            # swift test
-    make install-cfsync  # build, copy to ~/.local/bin, create/upgrade DB
+    make install-cfsync  # build, install to ~/.local/bin, create/upgrade DB
+    make install-agent   # install-cfsync + run `cfsync sync` every 5 min via launchd
+    make uninstall-agent # stop and remove the launchd agent
+    make install-app     # build the menu bar app into /Applications
+    make logs            # stream the unified log (cfsync + app)
+    make icon            # regenerate the app icon PNGs
+
+## Scheduling and logs
+
+- `make install-agent` writes `~/Library/LaunchAgents/com.fpandol.cfsync.plist` and loads it with `launchctl`.
+  It runs at load and every 5 minutes, and once on wake if a run was missed while asleep. Re-run it after
+  upgrading cfsync. macOS shows a one-time "Background Items Added" notification; that is expected.
+- `cfsync agent status` shows whether the agent is loaded and its last exit code.
+- Failed runs append to `~/Library/Logs/cfsync.log` (stderr only, so it stays small).
+- Everything else goes to the unified log under the subsystem `com.fpandol.cloudflare-status-bar`
+  (`make logs`, `make logs-recent`, or Console.app). Account and zone ids are redacted; the token is never logged.
 
 Requires macOS 14+, Xcode 16+ (Swift 6).
 
@@ -36,7 +52,7 @@ Requires macOS 14+, Xcode 16+ (Swift 6).
   Below the meter: burn rate with a projection ("limit reached in ~2h 10m" or "~5.2K by reset"), the top three
   models with average latency, requests and tokens, the split by request source and tag, failed requests by error
   code, and a 14-day neurons-per-day chart with the allowance marked. All of it comes from one GraphQL request.
-- Next: Phase 5 (icon, signing, distribution).
+- Phase 5: launchd agent, unified logging, app icon. Done. Next: signing and distribution.
 
 ## Notes
 
