@@ -2,7 +2,7 @@ import Foundation
 import os
 import CloudflareKit
 
-let version = "0.4.0"
+let version = AppVersion.current
 let args = Array(CommandLine.arguments.dropFirst())
 
 func usage() {

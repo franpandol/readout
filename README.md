@@ -24,6 +24,7 @@ Cloudflare API ──► cfsync (cron) ──► SQLite DB ◄── menu bar ap
     make install-app     # build the menu bar app into /Applications
     make logs            # stream the unified log (cfsync + app)
     make icon            # regenerate the app icon PNGs
+    make set-version V=x.y.z  # bump the version (VERSION file is the source of truth)
 
 ## Scheduling and logs
 

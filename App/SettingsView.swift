@@ -50,8 +50,14 @@ private struct GeneralTab: View {
             default: EmptyView()
             }
             if let error = state.loginItemError { Text(error).font(.caption).foregroundStyle(.red) }
-            Text("Data is collected by the cfsync cron job; these settings only control how this app reads it.")
+            Text("Data is collected by the cfsync launchd agent; these settings only control how this app reads it.")
                 .font(.caption).foregroundStyle(.secondary)
+            LabeledContent("Version") {
+                Text(AppVersion.display(
+                    short: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                    build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String))
+                    .textSelection(.enabled)
+            }
         }
         .formStyle(.grouped)
     }

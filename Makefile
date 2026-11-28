@@ -1,6 +1,6 @@
 BIN_DIR := $(HOME)/.local/bin
 
-.PHONY: build test coverage install-cfsync install-agent uninstall-agent logs logs-recent icon clean
+.PHONY: build test coverage install-cfsync install-agent uninstall-agent logs logs-recent icon set-version clean
 
 LOG_PREDICATE := subsystem == "com.fpandol.cloudflare-status-bar"
 
@@ -42,18 +42,30 @@ logs-recent:
 icon:
 	swift scripts/make-icon.swift App/Assets.xcassets/AppIcon.appiconset
 
+# Change the version everywhere at once: VERSION (source of truth), the Swift constant cfsync
+# prints, and MARKETING_VERSION in project.yml. VersionTests fails if they ever disagree.
+set-version:
+	@echo "$(V)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "usage: make set-version V=x.y.z"; exit 1; }
+	echo "$(V)" > VERSION
+	sed -i '' -E 's/(public static let current = ")[^"]*"/\1$(V)"/' Sources/CloudflareKit/Version.swift
+	sed -i '' -E 's/(MARKETING_VERSION: ")[^"]*"/\1$(V)"/' project.yml
+	@echo "✓ version set to $(V); run make test"
+
 clean:
 	swift package clean
 
 # ---- Menu bar app (XcodeGen) ----
 .PHONY: project app install-app
 
+# Build number (CFBundleVersion) = commit count, so every build from a new commit sorts higher.
+BUILD_NUMBER := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
+
 project:
 	xcodegen generate --quiet
 
 app: project
 	xcodebuild -project CloudflareStatusBar.xcodeproj -scheme CloudflareStatusBar -configuration Release \
-		-derivedDataPath build | grep -E "BUILD|error:" || true
+		-derivedDataPath build CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) | grep -E "BUILD|error:" || true
 
 install-app: app
 	pkill -x "CloudflareStatusBar" 2>/dev/null || true
