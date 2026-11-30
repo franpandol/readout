@@ -2,7 +2,7 @@ BIN_DIR := $(HOME)/.local/bin
 
 .PHONY: build test coverage install-cfsync install-agent uninstall-agent logs logs-recent icon set-version clean
 
-LOG_PREDICATE := subsystem == "com.fpandol.cloudflare-status-bar"
+LOG_PREDICATE := subsystem == "com.fpandol.readout"
 
 build:
 	swift build -c release
@@ -12,7 +12,7 @@ test:
 
 coverage:
 	swift test --enable-code-coverage
-	xcrun llvm-cov report .build/debug/CloudflareStatusBarPackageTests.xctest/Contents/MacOS/CloudflareStatusBarPackageTests \
+	xcrun llvm-cov report .build/debug/ReadoutPackageTests.xctest/Contents/MacOS/ReadoutPackageTests \
 		-instr-profile=.build/debug/codecov/default.profdata -ignore-filename-regex='Tests|\.build'
 
 # Build cfsync and install it to ~/.local/bin (the path the launchd agent runs).
@@ -64,12 +64,13 @@ project:
 	xcodegen generate --quiet
 
 app: project
-	xcodebuild -project CloudflareStatusBar.xcodeproj -scheme CloudflareStatusBar -configuration Release \
+	xcodebuild -project Readout.xcodeproj -scheme Readout -configuration Release \
 		-derivedDataPath build CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) | grep -E "BUILD|error:" || true
 
 install-app: app
+	pkill -x "Readout" 2>/dev/null || true
 	pkill -x "CloudflareStatusBar" 2>/dev/null || true
-	rm -rf /Applications/CloudflareStatusBar.app
-	cp -r build/Build/Products/Release/CloudflareStatusBar.app /Applications/CloudflareStatusBar.app
-	open /Applications/CloudflareStatusBar.app
-	@echo "✓ CloudflareStatusBar installed and running"
+	rm -rf /Applications/Readout.app /Applications/CloudflareStatusBar.app
+	cp -r build/Build/Products/Release/Readout.app /Applications/Readout.app
+	open /Applications/Readout.app
+	@echo "✓ Readout installed and running"

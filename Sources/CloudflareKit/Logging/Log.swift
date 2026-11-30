@@ -8,9 +8,9 @@ import os
 /// - `.private`: raw account/zone ids, alert bodies, file paths under the home directory.
 /// - Never logged: the API token.
 ///
-/// Watch with: `log stream --predicate 'subsystem == "com.fpandol.cloudflare-status-bar"' --level debug`
+/// Watch with: `log stream --predicate 'subsystem == "com.fpandol.readout"' --level debug`
 public enum Log {
-    public static let subsystem = "com.fpandol.cloudflare-status-bar"
+    public static let subsystem = "com.fpandol.readout"
 
     public static let api = Logger(subsystem: subsystem, category: "api")
     public static let sync = Logger(subsystem: subsystem, category: "sync")

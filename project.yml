@@ -1,11 +1,11 @@
-name: CloudflareStatusBar
+name: Readout
 options:
   bundleIdPrefix: com.fpandol
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
 packages:
-  CloudflareStatusBar:
+  Readout:
     path: .
 settings:
   base:
@@ -14,28 +14,28 @@ settings:
     MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  CloudflareStatusBar:
+  Readout:
     type: application
     platform: macOS
     sources: [App]
     dependencies:
-      - package: CloudflareStatusBar
+      - package: Readout
         product: CloudflareKit
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Cloudflare Status Bar
+        CFBundleDisplayName: Readout
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSUIElement: true
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSPrincipalClass: NSApplication
     entitlements:
-      path: App/CloudflareStatusBar.entitlements
-      properties: {}   # not sandboxed (decision: reads ~/Library/Application Support DB written by cron)
+      path: App/Readout.entitlements
+      properties: {}   # not sandboxed (decision: reads ~/Library/Application Support DB written by cfsync)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.fpandol.cloudflare-status-bar
+        PRODUCT_BUNDLE_IDENTIFIER: com.fpandol.readout
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Manual

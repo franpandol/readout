@@ -32,6 +32,7 @@ final class AppState {
     @ObservationIgnored private var lastSignature: [Date?] = []
 
     init() {
+        PreferencesMigration.migrateIntoStandardDefaults()
         settings = persistence.load()
         coordinator = AlertCoordinator(notifier: notifications)
     }
@@ -79,7 +80,7 @@ final class AppState {
 
     func sendTestNotification() async {
         await notifications.requestAuthorization()
-        await notifications.post(Alert(key: "test", title: "Cloudflare Status Bar", body: "Notifications are working.",
+        await notifications.post(Alert(key: "test", title: "Readout", body: "Notifications are working.",
                                        severity: .info, resolvedTitle: ""))
         await refreshSystemStatus()
     }

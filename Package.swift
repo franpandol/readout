@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "CloudflareStatusBar",
+    name: "Readout",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "CloudflareKit", targets: ["CloudflareKit"]),

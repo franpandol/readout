@@ -97,7 +97,7 @@ public struct AlertSettings: Codable, Sendable, Equatable {
 }
 
 public struct AppSettings: Codable, Sendable, Equatable {
-    /// How often the app re-checks the local database file (the cron job controls how often data changes).
+    /// How often the app re-checks the local database file (the launchd agent controls how often data changes).
     public var refreshSeconds = 5
     public var staleAfterMinutes = 15
     public var titleFormat = TitleFormat.counts
@@ -164,5 +164,22 @@ public struct SettingsPersistence: @unchecked Sendable {
 
     public func save(_ settings: AppSettings) {
         if let data = try? JSONEncoder().encode(settings.normalized()) { defaults.set(data, forKey: key) }
+    }
+}
+
+/// Copies settings and alert state from the previous bundle id the first time Readout launches.
+public enum PreferencesMigration {
+    public static let legacyBundleID = "com.fpandol.cloudflare-status-bar"
+    public static let keys = ["settings.v1", "alerts.active.v1"]
+
+    public static func copyMissingKeys(from legacy: [String: Any], into defaults: UserDefaults) {
+        for key in keys where defaults.object(forKey: key) == nil {
+            if let value = legacy[key] { defaults.set(value, forKey: key) }
+        }
+    }
+
+    public static func migrateIntoStandardDefaults() {
+        guard let legacy = UserDefaults.standard.persistentDomain(forName: legacyBundleID) else { return }
+        copyMissingKeys(from: legacy, into: .standard)
     }
 }

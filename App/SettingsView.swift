@@ -42,7 +42,7 @@ private struct GeneralTab: View {
                 set: { state.setLaunchAtLogin($0) }))
             switch state.loginItemState {
             case .needsApproval:
-                Text("Approve “Cloudflare Status Bar” in System Settings → General → Login Items.")
+                Text("Approve “Readout” in System Settings → General → Login Items.")
                     .font(.caption).foregroundStyle(.orange)
             case .unavailable:
                 Text("Launch at login isn't available for this build. Install the app in /Applications.")
@@ -199,7 +199,7 @@ private struct DataTab: View {
                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: state.databasePath)]) }
             }
             Section("API token") {
-                Text("The token is used only by the cfsync cron job and is read from:").font(.callout)
+                Text("The token is used only by cfsync and is read from:").font(.callout)
                 Text(envPath).font(.caption).textSelection(.enabled)
                 Text("Permissions needed (all Read): Workers Scripts, Pages, Cloudflare Tunnel, Workers R2 Storage, D1, Workers KV Storage, Account Analytics, Account Settings, Billing, Zone, Analytics.")
                     .font(.caption).foregroundStyle(.secondary)

@@ -11,7 +11,7 @@ final class SettingsWindowController {
     func show() {
         if window == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(state: state)))
-            w.title = "Cloudflare Status Bar Settings"
+            w.title = "Readout Settings"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.center()

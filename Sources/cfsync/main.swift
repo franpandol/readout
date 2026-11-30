@@ -7,7 +7,7 @@ let args = Array(CommandLine.arguments.dropFirst())
 
 func usage() {
     print("""
-    cfsync \(version) — read-only Cloudflare collector for CloudflareStatusBar
+    cfsync \(version) — read-only Cloudflare collector for Readout
 
     Usage: cfsync <command>
       sync [--force]  fetch Cloudflare data into the local SQLite database;
