@@ -32,7 +32,6 @@ final class AppState {
     @ObservationIgnored private var lastSignature: [Date?] = []
 
     init() {
-        PreferencesMigration.migrateIntoStandardDefaults()
         settings = persistence.load()
         coordinator = AlertCoordinator(notifier: notifications)
     }

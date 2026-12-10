@@ -62,7 +62,7 @@ Cloudflare API ──► cfsync (launchd) ──► SQLite DB ◄── menu bar
 
 - **`cfsync`** (Swift CLI): read-only collector. Reads the API token from `~/.config/cfsync/.env`.
 - **SQLite database** (WAL): `~/Library/Application Support/Readout/cloudflare.sqlite` (override with `CFSYNC_DB`). A database already in `CloudflareStatusBar` is still read.
-- **Menu bar app**: reads the database only. No token, no network. The bundle id is `com.fpandol.readout`. Settings saved under the previous bundle id are copied on first launch.
+- **Menu bar app**: reads the database only. No token, no network. The bundle id is `com.fpandol.readout`.
 
 ## Development
 

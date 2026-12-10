@@ -14,16 +14,6 @@ import Foundation
         #expect(s.titleFormat == .counts)
     }
 
-    @Test func migrationCopiesOnlyMissingKeys() {
-        let d = defaults()
-        d.set(Data("keep".utf8), forKey: "settings.v1")
-        PreferencesMigration.copyMissingKeys(
-            from: ["settings.v1": Data("old".utf8), "alerts.active.v1": Data("alerts".utf8)],
-            into: d)
-        #expect(d.data(forKey: "settings.v1") == Data("keep".utf8))
-        #expect(d.data(forKey: "alerts.active.v1") == Data("alerts".utf8))
-    }
-
     @Test func roundTripsThroughUserDefaults() {
         let p = SettingsPersistence(defaults: defaults())
         var s = AppSettings()
