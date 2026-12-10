@@ -2,11 +2,11 @@
 
 Readout for Cloudflare is an unofficial macOS menu bar app that shows the state of a Cloudflare account at a glance.
 
-There is no signed download yet. You build it on your own Mac. The collector is read-only: it never modifies the account.
+There is no signed download yet. You build it on your own Mac. The collector is read-only: it never modifies the account. The current version is 0.4.0.
 
 ## Setup
 
-Requires macOS 14 or later, and Xcode 16 (Swift 6) to build from source.
+Requires macOS 14 or later, Xcode 16 (Swift 6), and [XcodeGen](https://github.com/yonaskolb/XcodeGen) to build the menu bar app from source.
 
 ### 1. Create a read-only API token
 
@@ -50,7 +50,9 @@ make install-app     # menu bar app into /Applications
 
 `make install-agent` writes `~/Library/LaunchAgents/com.fpandol.cfsync.plist` and loads it with `launchctl`. It runs at load, every 5 minutes, and once on wake if a run was missed while asleep. Re-run it after upgrading `cfsync`. macOS shows a one-time "Background Items Added" notification; that is expected.
 
-Check the agent with `cfsync agent status`. Failed runs append to `~/Library/Logs/cfsync.log` (stderr only). Other logs go to the unified log under `com.fpandol.readout` (`make logs`, `make logs-recent`, or Console.app). Account and zone ids are redacted.
+Put `~/.local/bin` on your `PATH` to run `cfsync` by name. Check the token with `cfsync verify`, the latest sync with `cfsync status`, and the agent with `cfsync agent status`. Failed runs append to `~/Library/Logs/cfsync.log` (stderr only). Other logs go to the unified log under `com.fpandol.readout` (`make logs`, `make logs-recent`, or Console.app). Account and zone ids are redacted.
+
+`make install-app` copies an ad-hoc signed build into `/Applications` and launches it. Gatekeeper on another Mac blocks that build until it is signed with a Developer ID and notarized.
 
 ## Architecture
 
@@ -60,20 +62,26 @@ Cloudflare API ──► cfsync (launchd) ──► SQLite DB ◄── menu bar
 
 - **`cfsync`** (Swift CLI): read-only collector. Reads the API token from `~/.config/cfsync/.env`.
 - **SQLite database** (WAL): `~/Library/Application Support/Readout/cloudflare.sqlite` (override with `CFSYNC_DB`). A database already in `CloudflareStatusBar` is still read.
-- **Menu bar app**: reads the database only. No token, no network.
+- **Menu bar app**: reads the database only. No token, no network. The bundle id is `com.fpandol.readout`. Settings saved under the previous bundle id are copied on first launch.
 
 ## Development
 
 ```sh
+make build           # swift build -c release
 make test            # swift test
+make coverage        # tests plus a coverage report outside the UI and tests
 make install-cfsync  # build, install to ~/.local/bin, create/upgrade DB
 make install-agent   # install-cfsync + run `cfsync sync` every 5 min via launchd
 make uninstall-agent # stop and remove the launchd agent
 make install-app     # build the menu bar app into /Applications
 make logs            # stream the unified log (cfsync + app)
+make logs-recent     # show the last hour of that log
 make icon            # regenerate the app icon PNGs
 make set-version V=x.y.z  # bump the version (VERSION file is the source of truth)
+make clean           # swift package clean
 ```
+
+`make app` stamps the build number from the git commit count. Settings → General shows that version. CI runs `swift build` and `swift test` on macOS 15.
 
 ## Status
 
@@ -82,7 +90,8 @@ make set-version V=x.y.z  # bump the version (VERSION file is the source of trut
 - Phase 3: traffic (24h / 7d / month-to-date, 14-day sparkline), Workers usage, R2 storage and operations, subscriptions, invoices and an *estimated* month-to-date cost. Done.
 - Phase 4: macOS notifications for down/degraded tunnels, failed Pages deployments, error-rate spikes, request and spend limits, and stale data; settings window; launch at login. Done.
 - Workers AI: neurons used today (UTC) against the free 10,000/day allowance, as a meter at the top of the popover with a reset countdown. Alerts at a configurable percentage (default 80%) and when the limit is reached; the allowance and threshold are editable in Settings → Alerts. A third alert warns early when the current burn rate will use the whole allowance before the reset (only once a quarter of it is used). Synced every 5 minutes. Below the meter: burn rate with a projection ("limit reached in ~2h 10m" or "~5.2K by reset"), the top three models with average latency, requests and tokens, the split by request source and tag, failed requests by error code, and a 14-day neurons-per-day chart with the allowance marked. All of it comes from one GraphQL request.
-- Phase 5: launchd agent, unified logging, app icon. Done. Next: signing and distribution.
+- Phase 5: launchd agent, unified logging, app icon, and one version shared by `cfsync` and the app. Done. Next: signing and distribution.
+- Public source: MIT license, the Readout name, this setup guide, and the trademark notice. Done.
 
 ## Notes
 
@@ -90,6 +99,7 @@ make set-version V=x.y.z  # bump the version (VERSION file is the source of trut
 - Cloudflare does not expose the next invoice amount for every account. The app shows a month-to-date *estimate* from list prices (`PriceTable`) and projects the next invoice only when the last two non-zero invoices are a regular monthly pattern.
 - R2's bucket list omits non-default jurisdictions (for example EU); the bucket count merges in the buckets seen by storage analytics.
 - The API client is read-only: GET requests, plus POST of GraphQL queries to `/graphql` only (mutations are refused before anything is sent).
+- The app uses the hardened runtime and an ad-hoc signature. It is not sandboxed, because it reads the database written by `cfsync`.
 
 ## Alerts and settings
 
