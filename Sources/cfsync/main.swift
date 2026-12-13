@@ -59,7 +59,8 @@ func agentCommand(_ sub: String?) throws {
     let service = "\(domain)/\(LaunchAgent.label)"
     switch sub {
     case "install":
-        guard let exe = Bundle.main.executableURL?.resolvingSymlinksInPath() else { fail("cannot locate the cfsync executable") }
+        guard let resolved = Bundle.main.executableURL?.resolvingSymlinksInPath() else { fail("cannot locate the cfsync executable") }
+        let exe = URL(fileURLWithPath: LaunchAgent.stableExecutablePath(resolved.path))
         if LaunchAgent.isDevBuild(path: exe.path) {
             fail("refusing to schedule a binary inside .build (\(exe.path)); run `make install-agent` instead")
         }

@@ -35,6 +35,12 @@ public enum LaunchAgent {
         return try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
     }
 
+    /// Homebrew installs into `Cellar/<formula>/<version>/`, which an upgrade removes. `opt/<formula>`
+    /// always points at the current version, so schedule that instead.
+    public static func stableExecutablePath(_ path: String) -> String {
+        path.replacingOccurrences(of: "/Cellar/([^/]+)/[^/]+/", with: "/opt/$1/", options: .regularExpression)
+    }
+
     /// A binary inside SwiftPM's `.build` directory disappears on `swift package clean`; never schedule it.
     public static func isDevBuild(path: String) -> Bool {
         path.contains("/.build/")

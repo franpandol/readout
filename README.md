@@ -2,7 +2,7 @@
 
 Readout for Cloudflare is an unofficial macOS menu bar app that shows the state of a Cloudflare account at a glance.
 
-There is no signed download yet. You build it on your own Mac. The collector is read-only: it never modifies the account. The current version is 0.4.0.
+There is no signed download yet. You build it on your own Mac. The collector is read-only: it never modifies the account. The current version is 0.4.1.
 
 ![The popover: Workers AI usage, zones, Workers and Pages](screenshots/popover.png)
 
