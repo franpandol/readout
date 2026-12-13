@@ -2,7 +2,7 @@
 
 Readout for Cloudflare is an unofficial macOS menu bar app that shows the state of a Cloudflare account at a glance.
 
-There is no signed download yet. You build it on your own Mac. The collector is read-only: it never modifies the account. The current version is 0.4.1.
+There is no signed download. It is built on your own Mac, with Homebrew or with `make`. The collector is read-only: it never modifies the account. The current version is 0.4.1.
 
 ![The popover: Workers AI usage, zones, Workers and Pages](screenshots/popover.png)
 
@@ -12,7 +12,7 @@ The screenshots use made-up data.
 
 ## Setup
 
-Requires macOS 14 or later, Xcode 16 (Swift 6), and [XcodeGen](https://github.com/yonaskolb/XcodeGen) to build the menu bar app from source (`brew install xcodegen`).
+Requires macOS 14 or later and Xcode 16 (Swift 6).
 
 ### 1. Create a read-only API token
 
@@ -49,6 +49,20 @@ chmod 600 ~/.config/cfsync/.env
 
 ### 3. Install
 
+With Homebrew:
+
+```sh
+brew install franpandol/tap/readout
+cfsync verify
+cfsync agent install
+cp -R "$(brew --prefix readout)/Readout.app" /Applications/
+open /Applications/Readout.app
+```
+
+After `brew upgrade`, copy the app again: remove `/Applications/Readout.app`, then repeat the `cp` line. Before uninstalling, run `cfsync agent uninstall`.
+
+Or from a clone of this repository, which also needs [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`):
+
 ```sh
 make install-agent   # ~/.local/bin/cfsync, then sync every 5 minutes
 make install-app     # menu bar app into /Applications
@@ -56,7 +70,7 @@ make install-app     # menu bar app into /Applications
 
 `make install-agent` writes `~/Library/LaunchAgents/com.fpandol.cfsync.plist` and loads it with `launchctl`. It runs at load, every 5 minutes, and once on wake if a run was missed while asleep. Re-run it after upgrading `cfsync`. macOS shows a one-time "Background Items Added" notification; that is expected.
 
-Put `~/.local/bin` on your `PATH` to run `cfsync` by name. Check the token with `cfsync verify`, the latest sync with `cfsync status`, and the agent with `cfsync agent status`. Failed runs append to `~/Library/Logs/cfsync.log` (stderr only). Other logs go to the unified log under `com.fpandol.readout` (`make logs`, `make logs-recent`, or Console.app). Account and zone ids are redacted.
+With `make`, put `~/.local/bin` on your `PATH` to run `cfsync` by name. Check the token with `cfsync verify`, the latest sync with `cfsync status`, and the agent with `cfsync agent status`. Failed runs append to `~/Library/Logs/cfsync.log` (stderr only). Other logs go to the unified log under `com.fpandol.readout` (`make logs`, `make logs-recent`, or Console.app). Account and zone ids are redacted.
 
 `make install-app` copies an ad-hoc signed build into `/Applications` and launches it. Gatekeeper on another Mac blocks that build until it is signed with a Developer ID and notarized.
 
