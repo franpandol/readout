@@ -64,8 +64,8 @@ project:
 	xcodegen generate --quiet
 
 app: project
-	xcodebuild -project Readout.xcodeproj -scheme Readout -configuration Release \
-		-derivedDataPath build CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) | grep -E "BUILD|error:" || true
+	set -o pipefail; xcodebuild -project Readout.xcodeproj -scheme Readout -configuration Release \
+		-derivedDataPath build CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) | grep -E "BUILD|error:"
 
 install-app: app
 	pkill -x "Readout" 2>/dev/null || true

@@ -6,7 +6,7 @@ There is no signed download yet. You build it on your own Mac. The collector is 
 
 ## Setup
 
-Requires macOS 14 or later, Xcode 16 (Swift 6), and [XcodeGen](https://github.com/yonaskolb/XcodeGen) to build the menu bar app from source.
+Requires macOS 14 or later, Xcode 16 (Swift 6), and [XcodeGen](https://github.com/yonaskolb/XcodeGen) to build the menu bar app from source (`brew install xcodegen`).
 
 ### 1. Create a read-only API token
 

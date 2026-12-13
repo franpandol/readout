@@ -7,3 +7,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift build
       - run: swift test
+      - run: brew install xcodegen
+      - run: make app
