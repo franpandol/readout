@@ -51,4 +51,15 @@ import Foundation
         #expect(LaunchAgent.isDevBuild(path: "/Users/tester/projects/x/.build/arm64-apple-macosx/debug/cfsync"))
         #expect(!LaunchAgent.isDevBuild(path: "/Users/tester/.local/bin/cfsync"))
     }
+
+    @Test func homebrewCellarPathBecomesTheStableOptPath() {
+        #expect(LaunchAgent.stableExecutablePath("/opt/homebrew/Cellar/readout/0.4.1/bin/cfsync")
+                == "/opt/homebrew/opt/readout/bin/cfsync")
+        #expect(LaunchAgent.stableExecutablePath("/usr/local/Cellar/readout/0.4.1_1/bin/cfsync")
+                == "/usr/local/opt/readout/bin/cfsync")
+    }
+
+    @Test func otherPathsAreLeftAlone() {
+        #expect(LaunchAgent.stableExecutablePath("/Users/tester/.local/bin/cfsync") == "/Users/tester/.local/bin/cfsync")
+    }
 }
