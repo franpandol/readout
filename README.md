@@ -4,6 +4,12 @@ Readout for Cloudflare is an unofficial macOS menu bar app that shows the state 
 
 There is no signed download yet. You build it on your own Mac. The collector is read-only: it never modifies the account. The current version is 0.4.0.
 
+![The popover: Workers AI usage, zones, Workers and Pages](screenshots/popover.png)
+
+![Further down: traffic, billing and storage](screenshots/popover-billing.png)
+
+The screenshots use made-up data.
+
 ## Setup
 
 Requires macOS 14 or later, Xcode 16 (Swift 6), and [XcodeGen](https://github.com/yonaskolb/XcodeGen) to build the menu bar app from source (`brew install xcodegen`).
